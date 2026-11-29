@@ -1,6 +1,6 @@
 // 簡單的 Service Worker：讓管理介面可以「加到主畫面」並快取外框。
 // API 一律走網路，不快取任何檔案資料。
-const CACHE = 'filehub-shell-v1';
+const CACHE = 'filehub-shell-v2';
 const SHELL = ['/', '/manifest.webmanifest', '/icon.svg', '/icon-192.png'];
 
 self.addEventListener('install', (e) => {
