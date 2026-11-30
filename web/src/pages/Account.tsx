@@ -9,7 +9,7 @@ const ROLE_LABEL: Record<Role, string> = { admin: '管理員', editor: '編輯�
 /** 角色權限一覽（成員管理頁與個人設定頁共用） */
 const PERMS: { label: string; viewer: string | boolean; editor: string | boolean; admin: string | boolean }[] = [
   { label: '看檔案、下載、搜尋、問 AI', viewer: '被授權的群組', editor: '被授權的群組', admin: '全部群組' },
-  { label: '搬移、改名、刪除檔案，設定專案與標籤', viewer: false, editor: true, admin: true },
+  { label: '搬移、改名、刪除檔案，設定標籤', viewer: false, editor: true, admin: true },
   { label: '分類規則、套用到舊檔案', viewer: false, editor: true, admin: true },
   { label: '歸檔紀錄、復原搬移', viewer: false, editor: true, admin: true },
   { label: '群組（雲端、資料夾、通知、成員）', viewer: false, editor: '只能看', admin: true },

@@ -233,8 +233,29 @@ dl.kv dd { margin: 0; word-break: break-all; }
 @media (min-width: 700px) {
   .overlay { align-items: center; }
   .sheet { max-width: 560px; border-radius: 16px; padding: 20px 22px; }
+  .sheet.wide { max-width: 820px; padding: 22px 28px; }
   .sheet .grab { display: none; }
 }
+
+/* 檔案資訊最下方的「AI 判讀・版本・內容摘錄」：平常收合 */
+.file-details { margin-top: 18px; border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+.file-details-head {
+  display: flex; align-items: center; gap: 8px; width: 100%; padding: 12px 14px; border: 0; background: var(--surface-2);
+  color: var(--text); font: inherit; font-size: calc(14px * var(--fs)); font-weight: 600; text-align: left; cursor: pointer;
+}
+.file-details-head svg { width: 18px; height: 18px; color: var(--muted); flex: none; }
+.file-details.open .file-details-head { border-bottom: 1px solid var(--border); }
+.file-details-tabs { display: flex; gap: 4px; padding: 8px 10px 0; overflow-x: auto; border-bottom: 1px solid var(--border); scrollbar-width: none; }
+.file-details-tabs button {
+  flex: none; position: relative; padding: 8px 12px 10px; border: 0; border-bottom: 2px solid transparent; background: none;
+  color: var(--muted); font: inherit; font-size: calc(13px * var(--fs)); cursor: pointer; margin-bottom: -1px;
+}
+.file-details-tabs button.on { color: var(--accent); border-bottom-color: var(--accent); font-weight: 600; }
+.file-details-tabs .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--warn, #d97706); margin-left: 5px; vertical-align: 2px; }
+.file-details-body { padding: 14px; }
+.file-details-body .ai-box { margin: 0; border: 0; background: none; padding: 0; }
+.file-details-body .ai-box .ai-meta { margin: 0 0 6px; }
+.file-details-body .excerpt { max-height: 320px; }
 @keyframes fade { from { opacity: 0; } }
 @keyframes up { from { transform: translateY(24px); opacity: 0.6; } }
 
@@ -600,7 +621,7 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 }
 
 /* 檔案資訊：AI 判讀結果 */
-.ai-box .ai-meta { margin-left: auto; font-weight: 500; color: var(--muted); font-size: calc(12px * var(--fs)); }
+.ai-box .ai-meta { font-weight: 500; color: var(--muted); font-size: calc(12px * var(--fs)); }
 .ai-status { margin: 2px 0 6px; }
 .ai-status.warn { color: var(--warn); }
 .ai-status.danger { color: var(--danger); }
@@ -667,3 +688,5 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 @media (pointer: coarse) { .input, .select, textarea.input { font-size: max(16px, calc(15px * var(--fs))); } }
 .login-links { display: flex; gap: 16px; justify-content: center; flex-wrap: wrap; }
 .login-links a { color: var(--muted); }
+
+.check-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 6px 12px; }

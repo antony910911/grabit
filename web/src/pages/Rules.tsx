@@ -1,7 +1,7 @@
 // 分類規則：用白話描述「什麼檔案 → 放到哪裡」，編輯時一步一步問
 import { useEffect, useMemo, useState, type KeyboardEvent } from 'react';
-import { api, type Group, type Project, type Rule, type Suggestion } from '../api';
-import { Empty, ErrorBox, Icon, Loading, ProjectBadge, Sheet, Switch, TagChip } from '../components';
+import { api, type Group, type Rule, type Suggestion } from '../api';
+import { Empty, ErrorBox, Icon, Loading, Sheet, Switch, TagChip } from '../components';
 import { ask, canEdit, useLoad, useMe, useToast } from '../lib';
 
 // ---------------------------------------------------------------- 規則 ↔ 白話
@@ -121,7 +121,6 @@ export function Rules() {
   const editable = canEdit(me);
   const rules = useLoad(() => api<{ items: Rule[] }>('/rules'), []);
   const groups = useLoad(() => api<{ items: Group[] }>('/groups'), []);
-  const projects = useLoad(() => api<{ items: Project[] }>('/projects'), []);
   const [editing, setEditing] = useState<Partial<Rule> | null>(null);
   const [reapply, setReapply] = useState(false);
   const list = rules.data?.items ?? [];
@@ -201,7 +200,6 @@ export function Rules() {
           ) : (
             <ol className="rule-list">
               {list.map((r, i) => {
-                const project = projects.data?.items.find((p) => p.id === r.project_id);
                 return (
                   <li key={r.id} className={`rule-card ${r.enabled ? '' : 'off'}`}>
                     <span className="rule-no">{i + 1}</span>
@@ -214,9 +212,8 @@ export function Rules() {
                       <span className="rule-sentence">
                         <em>就放到</em> <strong>{describeTarget(r.target_path)}</strong>
                       </span>
-                      {(project || r.tags || r.rename_template) && (
+                      {(r.tags || r.rename_template) && (
                         <span className="tags" style={{ marginTop: 4 }}>
-                          {project && <ProjectBadge name={project.name} color={project.color} />}
                           {splitList(r.tags).map((t) => (
                             <TagChip key={t} tag={{ name: t }} />
                           ))}
@@ -258,7 +255,6 @@ export function Rules() {
         <RuleEditor
           rule={editing}
           groups={groups.data?.items ?? []}
-          projects={projects.data?.items ?? []}
           nextPriority={(list.length + 1) * 10}
           onClose={() => setEditing(null)}
           onSaved={() => {
@@ -370,7 +366,6 @@ function Simulator({ groups, draft, compact, fixedGroupId }: { groups: Group[]; 
           <div className="path">{pretty(result.folderPath)}</div>
           <div className="small">
             檔名：{result.storedName}
-            {result.project ? `・專案：${result.project}` : ''}
             {result.tags.length ? `・標籤：${result.tags.join('、')}` : ''}
           </div>
         </div>
@@ -389,7 +384,7 @@ function Simulator({ groups, draft, compact, fixedGroupId }: { groups: Group[]; 
   );
 }
 
-function RuleEditor({ rule, groups, projects, nextPriority, onClose, onSaved }: { rule: Partial<Rule>; groups: Group[]; projects: Project[]; nextPriority: number; onClose: () => void; onSaved: () => void }) {
+function RuleEditor({ rule, groups, nextPriority, onClose, onSaved }: { rule: Partial<Rule>; groups: Group[]; nextPriority: number; onClose: () => void; onSaved: () => void }) {
   const toast = useToast();
   const folders = useLoad(() => api<{ items: { path: string }[] }>('/folders'), []);
   const folderOptions = useMemo(() => [...new Set((folders.data?.items ?? []).map((f) => f.path).filter((p) => !p.startsWith('待分類') && !p.startsWith('_')))], [folders.data]);
@@ -407,11 +402,12 @@ function RuleEditor({ rule, groups, projects, nextPriority, onClose, onSaved }: 
   const [split, setSplit] = useState<Split>(initialTarget.split);
   const [rename, setRename] = useState<Rename>(initialRename);
   const [customRename, setCustomRename] = useState(rule.rename_template ?? '');
-  const [projectId, setProjectId] = useState<number | null>(rule.project_id ?? null);
+  // 已不再使用「專案」；舊規則上的設定原樣保留，不在畫面上顯示
+  const projectId = rule.project_id ?? null;
   const [tags, setTags] = useState<string[]>(splitList(rule.tags));
   const [name, setName] = useState(rule.name ?? '');
   const [enabled, setEnabled] = useState(rule.enabled === undefined ? true : !!rule.enabled);
-  const [showMore, setShowMore] = useState(!!(rule.rename_template || rule.project_id || rule.tags || initialTarget.split === 'custom'));
+  const [showMore, setShowMore] = useState(!!(rule.rename_template || rule.tags || initialTarget.split === 'custom'));
   const [busy, setBusy] = useState(false);
 
   const groupLabel = groups.find((g) => g.id === groupId);
@@ -567,7 +563,7 @@ function RuleEditor({ rule, groups, projects, nextPriority, onClose, onSaved }: 
 
         <li>
           <button type="button" className="link-btn" onClick={() => setShowMore(!showMore)}>
-            {showMore ? '▾' : '▸'} 自動改檔名、加入專案、加上標籤（選填）
+            {showMore ? '▾' : '▸'} 自動改檔名、加上標籤（選填）
           </button>
           {showMore && (
             <div style={{ marginTop: 10 }}>
@@ -580,18 +576,7 @@ function RuleEditor({ rule, groups, projects, nextPriority, onClose, onSaved }: 
                 options={[...RENAMES.map((r) => ({ key: r.key, label: r.label, hint: r.example })), { key: 'custom' as Rename, label: '自訂', hint: '{yyyyMMdd} {name} {sender} {group}' }]}
               />
               {rename === 'custom' && <input className="input" style={{ marginTop: 8 }} value={customRename} onChange={(e) => setCustomRename(e.target.value)} placeholder="{yyyyMMdd}_{name}" />}
-              <label className="field" style={{ marginTop: 14 }}>
-                <span>同時加入專案</span>
-                <select className="select" value={projectId ?? ''} onChange={(e) => setProjectId(e.target.value ? Number(e.target.value) : null)}>
-                  <option value="">不指定</option>
-                  {projects.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <div className="field">
+              <div className="field" style={{ marginTop: 14 }}>
                 <span>同時加上標籤</span>
                 <ChipInput values={tags} onChange={setTags} placeholder="輸入標籤後按 Enter" />
               </div>
@@ -676,7 +661,7 @@ function Reapply({ onClose }: { onClose: () => void }) {
       }
     >
       <p className="muted small" style={{ marginTop: 0 }}>
-        規則只會自動套用在之後收到的檔案。這裡可以把之前的檔案也照現在的規則重新整理（連同專案、標籤）。先看清單，確認後才會搬動；你手動整理過的檔案不會動，也可以在「歸檔紀錄」復原。
+        規則只會自動套用在之後收到的檔案。這裡可以把之前的檔案也照現在的規則重新整理（連同標籤）。先看清單，確認後才會搬動；你手動整理過的檔案不會動，也可以在「歸檔紀錄」復原。
       </p>
       <div className="tabs">
         <button className={`tab ${scope === 'unsorted' ? 'active' : ''}`} onClick={() => setScope('unsorted')}>

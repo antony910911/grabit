@@ -1,28 +1,28 @@
-// 「整理」：資料夾、專案、標籤三種模式，同一批檔案用不同方式整理
+// 「整理」：全部、資料夾、標籤三種模式，同一批檔案用不同方式整理
 import { useEffect, useMemo, useState, type DragEvent, type ReactNode } from 'react';
-import { api, type FileItem, type Project, type Storage, type Tag } from '../api';
+import { api, type FileItem, type Storage, type Tag } from '../api';
 import { Empty, ErrorBox, FileIcon, Icon, Loading, Sheet, TagChip } from '../components';
 import { FileSheet, useAfterMove } from '../FileSheet';
 import { Files } from './Files';
 import { ask, canEdit, currentUrl, formatBytes, formatTime, Link, replaceUrl, useLoad, useMe, useToast } from '../lib';
 
-type Mode = 'list' | 'folders' | 'projects' | 'tags';
+type Mode = 'list' | 'folders' | 'tags';
 const DRAG = 'application/x-grabit-file';
 
 const MODES: { key: Mode; label: string; icon: string; hint: string }[] = [
-  { key: 'list', label: '全部', icon: 'files', hint: '所有群組、Email 與上傳的檔案，可以依來源、專案、標籤篩選' },
+  { key: 'list', label: '全部', icon: 'files', hint: '所有群組、Email 與上傳的檔案，可以依來源、標籤篩選' },
   { key: 'folders', label: '資料夾', icon: 'folder', hint: '雲端硬碟上的實際位置' },
-  { key: 'projects', label: '專案', icon: 'layers', hint: '跨群組、跨資料夾的研究專案' },
   { key: 'tags', label: '標籤', icon: 'tag', hint: '一個檔案可以有很多標籤' },
 ];
 
 function readMode(): Mode {
   const u = currentUrl();
-  if (u.pathname.startsWith('/labels')) return 'projects';
+  if (u.pathname.startsWith('/labels')) return 'tags';
   if (u.pathname.startsWith('/folders')) return 'folders';
   if (u.pathname.startsWith('/files')) return 'list';
   const m = u.searchParams.get('mode');
-  return m === 'projects' || m === 'tags' || m === 'folders' ? m : 'list';
+  // 舊的「專案」網址（?mode=projects）回到全部
+  return m === 'tags' || m === 'folders' ? m : 'list';
 }
 
 /** 讓元素可以接收拖進來的檔案 */
@@ -102,7 +102,6 @@ export function Library() {
         </div>
       )}
       {mode === 'folders' && <FolderMode tick={tick} editable={canEdit(me)} onOpen={setOpenId} refresh={refresh} />}
-      {mode === 'projects' && <ProjectMode tick={tick} editable={canEdit(me)} onOpen={setOpenId} refresh={refresh} />}
       {mode === 'tags' && <TagMode tick={tick} editable={canEdit(me)} onOpen={setOpenId} refresh={refresh} />}
       {openId != null && mode !== 'list' && <FileSheet id={openId} folders={[]} onClose={() => setOpenId(null)} onChanged={refresh} />}
     </div>
@@ -409,270 +408,9 @@ function RenameFolder({ storageId, from, onClose, onDone }: { storageId: number;
   );
 }
 
-// ---------------------------------------------------------------- 專案（看板）
+// ---------------------------------------------------------------- 標籤
 
 const COLORS = ['#4a6fa5', '#2c7a52', '#a75a1d', '#a2382f', '#6a4a97', '#2f8a8a', '#8a6d1f', '#697181'];
-
-const PAGE = 12;
-
-function readSet(key: string): Set<string> {
-  try {
-    return new Set(JSON.parse(localStorage.getItem(key) ?? '[]') as string[]);
-  } catch {
-    return new Set();
-  }
-}
-
-/**
- * 看板的一欄：一次只載入最近 12 份（只看最新版本），在欄內捲動與「載入更多」，
- * 整個頁面不會因為檔案變多而越拉越長。可以收合成窄條。
- */
-function Column({
-  title,
-  color,
-  count,
-  projectId,
-  tick,
-  q,
-  editable,
-  collapsed,
-  onToggle,
-  onOpen,
-  refresh,
-  onEdit,
-}: {
-  title: string;
-  color: string;
-  count?: number;
-  projectId: number | 'none';
-  tick: number;
-  q: string;
-  editable: boolean;
-  collapsed: boolean;
-  onToggle: () => void;
-  onOpen: (id: number) => void;
-  refresh: () => void;
-  onEdit?: () => void;
-}) {
-  const toast = useToast();
-  const [items, setItems] = useState<FileItem[]>([]);
-  const [hasMore, setHasMore] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const load = async (offset: number) => {
-    setLoading(true);
-    try {
-      const p = new URLSearchParams({ project: String(projectId), latest: '1', limit: String(PAGE), offset: String(offset) });
-      if (q) p.set('q', q);
-      const r = await api<{ items: FileItem[]; hasMore: boolean }>(`/files?${p}`);
-      setItems((prev) => (offset ? [...prev, ...r.items] : r.items));
-      setHasMore(r.hasMore);
-    } catch (e) {
-      toast((e as Error).message, 'error');
-    } finally {
-      setLoading(false);
-    }
-  };
-  useEffect(() => {
-    if (!collapsed) void load(0);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [projectId, tick, q, collapsed]);
-  const drop = useDrop(async (id) => {
-    try {
-      await api('/files/bulk', { method: 'POST', json: { ids: [id], projectId: projectId === 'none' ? null : projectId } });
-      toast(projectId === 'none' ? '已移出專案' : `已加入「${title}」`);
-      refresh();
-    } catch (e) {
-      toast((e as Error).message, 'error');
-    }
-  }, editable);
-  const listUrl = `/files?project=${projectId}`;
-
-  if (collapsed) {
-    return (
-      <button className={`kanban-col collapsed ${drop.over ? 'drop' : ''}`} {...drop.props} onClick={onToggle} aria-label={`展開 ${title}`} title={`展開「${title}」`}>
-        <i style={{ background: color }} />
-        <span className="kc-title" aria-hidden="true">
-          {[...title].slice(0, 7).map((ch, i) => (
-            <span key={i}>{ch}</span>
-          ))}
-          {[...title].length > 7 && <span>…</span>}
-        </span>
-        <span className="kc-count">{count ?? ''}</span>
-      </button>
-    );
-  }
-  return (
-    <section className={`kanban-col ${drop.over ? 'drop' : ''}`} {...drop.props}>
-      <header>
-        <i style={{ background: color }} />
-        <strong>{title}</strong>
-        <span className="muted small">{q ? `${items.length}${hasMore ? '+' : ''} 符合` : (count ?? '')}</span>
-        {onEdit && editable && (
-          <button className="btn ghost icon sm" onClick={onEdit} aria-label={`編輯專案 ${title}`}>
-            <Icon name="settings" />
-          </button>
-        )}
-        <button className="btn ghost icon sm" onClick={onToggle} aria-label={`收合 ${title}`} title="收合這一欄">
-          <Icon name="x" />
-        </button>
-      </header>
-      {projectId === 'none' && editable && (count ?? 0) > 30 && !q && (
-        <Link to="/files?project=none" className="kanban-hint">
-          有 {count} 份還沒分專案 → 到檔案頁一次選取、加入專案
-        </Link>
-      )}
-      <div className="kanban-cards">
-        {loading && !items.length && <Loading />}
-        {items.map((f) => (
-          <article key={f.id} className="kcard" onClick={() => onOpen(f.id)} {...dragProps(f, editable)}>
-            <div className="kcard-top">
-              <FileIcon ext={f.ext} type={f.message_type} />
-              <div className="kcard-name">{f.stored_name ?? f.original_name}</div>
-            </div>
-            <div className="muted small">
-              {f.group_name} · {formatTime(f.received_at)}
-            </div>
-            {f.tags.length > 0 && (
-              <div className="tags">
-                {f.tags.slice(0, 3).map((t) => (
-                  <TagChip key={t.id} tag={t} />
-                ))}
-              </div>
-            )}
-          </article>
-        ))}
-        {!loading && !items.length && <div className="kanban-empty">{q ? '沒有符合的檔案' : editable ? '把檔案拖到這裡' : '沒有檔案'}</div>}
-        {hasMore && (
-          <button className="btn sm kanban-more" disabled={loading} onClick={() => load(items.length)}>
-            {loading ? '載入中…' : '載入更多'}
-          </button>
-        )}
-      </div>
-      {(count ?? 0) > PAGE && (
-        <Link to={listUrl} className="kanban-all">
-          在清單裡看全部 {count} 份 →
-        </Link>
-      )}
-    </section>
-  );
-}
-
-function ProjectMode({ tick, editable, onOpen, refresh }: ModeProps) {
-  const projects = useLoad(() => api<{ items: Project[]; unassigned: number }>('/projects'), [tick]);
-  const [edit, setEdit] = useState<Partial<Project> | null>(null);
-  const [collapsed, setCollapsed] = useState(() => readSet('grabit-board-collapsed'));
-  const [text, setText] = useState('');
-  const [q, setQ] = useState('');
-  useEffect(() => {
-    const t = setTimeout(() => setQ(text.trim()), 300);
-    return () => clearTimeout(t);
-  }, [text]);
-  const toggle = (key: string) => {
-    const next = new Set(collapsed);
-    if (next.has(key)) next.delete(key);
-    else next.add(key);
-    setCollapsed(next);
-    try {
-      localStorage.setItem('grabit-board-collapsed', JSON.stringify([...next]));
-    } catch {
-      // 隱私模式：只在這次有效
-    }
-  };
-  if (projects.error) return <ErrorBox message={projects.error} />;
-  const col = (key: string, props: Omit<Parameters<typeof Column>[0], 'tick' | 'q' | 'editable' | 'collapsed' | 'onToggle' | 'onOpen' | 'refresh'>) => (
-    <Column key={key} {...props} tick={tick} q={q} editable={editable} collapsed={collapsed.has(key)} onToggle={() => toggle(key)} onOpen={onOpen} refresh={refresh} />
-  );
-  return (
-    <>
-      <div className="board-bar">
-        <input className="input" type="search" placeholder="篩選看板上的檔案（檔名、內容、標籤）" value={text} onChange={(e) => setText(e.target.value)} aria-label="篩選看板" />
-        <p className="muted small board-tip">
-          每一欄只顯示最近的檔案，同一份文件只顯示最新版本；按欄位右上角的 × 可以收合。{editable ? '在電腦上把卡片拖到別的欄就能換專案。' : ''}
-        </p>
-      </div>
-      <div className="kanban">
-        {col('none', { title: '未分專案', color: 'var(--border)', count: projects.data?.unassigned, projectId: 'none' })}
-        {projects.data?.items.map((p) => col(`p${p.id}`, { title: p.name, color: p.color, count: p.count, projectId: p.id, onEdit: () => setEdit(p) }))}
-        {editable && (
-          <button className="kanban-add" onClick={() => setEdit({ name: '', color: COLORS[(projects.data?.items.length ?? 0) % COLORS.length], description: '' })}>
-            <Icon name="plus" />
-            新增專案
-          </button>
-        )}
-      </div>
-      {edit && (
-        <ProjectSheet
-          p={edit}
-          onClose={() => setEdit(null)}
-          onDone={() => {
-            setEdit(null);
-            refresh();
-          }}
-        />
-      )}
-    </>
-  );
-}
-
-function ProjectSheet({ p, onClose, onDone }: { p: Partial<Project>; onClose: () => void; onDone: () => void }) {
-  const toast = useToast();
-  const [v, setV] = useState(p);
-  const save = async () => {
-    try {
-      if (v.id) await api(`/projects/${v.id}`, { method: 'PUT', json: v });
-      else await api('/projects', { method: 'POST', json: v });
-      onDone();
-    } catch (e) {
-      toast((e as Error).message, 'error');
-    }
-  };
-  const remove = async () => {
-    if (!v.id || !(await ask(`刪除專案「${v.name}」？檔案不會被刪除，只會回到「未分專案」。`, '刪除專案'))) return;
-    await api(`/projects/${v.id}`, { method: 'DELETE' });
-    onDone();
-  };
-  return (
-    <Sheet
-      title={v.id ? '編輯專案' : '新增專案'}
-      onClose={onClose}
-      actions={
-        <>
-          {v.id && (
-            <button className="btn danger" style={{ marginRight: 'auto' }} onClick={remove}>
-              刪除
-            </button>
-          )}
-          <button className="btn" onClick={onClose}>
-            取消
-          </button>
-          <button className="btn primary" disabled={!v.name?.trim()} onClick={save}>
-            儲存
-          </button>
-        </>
-      }
-    >
-      <label className="field">
-        <span>專案名稱</span>
-        <input className="input" value={v.name ?? ''} onChange={(e) => setV({ ...v, name: e.target.value })} placeholder="例：Farnesene、FY115 計畫" autoFocus />
-      </label>
-      <label className="field">
-        <span>說明（選填）</span>
-        <input className="input" value={v.description ?? ''} onChange={(e) => setV({ ...v, description: e.target.value })} />
-      </label>
-      <div className="field">
-        <span>顏色</span>
-        <div className="swatches">
-          {COLORS.map((c) => (
-            <button key={c} type="button" className={v.color === c ? 'on' : ''} style={{ background: c }} onClick={() => setV({ ...v, color: c })} aria-label={c} />
-          ))}
-        </div>
-      </div>
-      <p className="muted small">想讓某個群組的檔案自動進這個專案：到「群組設定」設定預設專案，或在分類規則裡指定專案。</p>
-    </Sheet>
-  );
-}
-
-// ---------------------------------------------------------------- 標籤
 
 function TagItem({ t, active, onClick, onDrop, editable }: { t: Tag; active: boolean; onClick: () => void; onDrop: (id: number) => void; editable: boolean }) {
   const drop = useDrop(onDrop, editable);

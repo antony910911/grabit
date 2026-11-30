@@ -174,8 +174,14 @@ export function App() {
       })
       .catch((e: Error) => (e instanceof ApiError && e.status === 401 ? setNeedLogin(null) : setMeError(e.message)));
     const onLogin = (e: Event) => setNeedLogin((e as CustomEvent<string>).detail);
+    // 管理員改了會影響所有人畫面的設定（例如檔案頁的分頁）時，重新讀一次
+    const onMe = () => void api<Me>('/me').then(setMe).catch(() => undefined);
     window.addEventListener('grabit-login-required', onLogin);
-    return () => window.removeEventListener('grabit-login-required', onLogin);
+    window.addEventListener('grabit-me-changed', onMe);
+    return () => {
+      window.removeEventListener('grabit-login-required', onLogin);
+      window.removeEventListener('grabit-me-changed', onMe);
+    };
   }, []);
 
   if (needLogin !== false || (path === '/login' && !me)) return <Login message={needLogin || null} />;
