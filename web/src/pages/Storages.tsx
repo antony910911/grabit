@@ -41,6 +41,8 @@ interface Resp {
   items: Storage[];
   types: { type: Storage['type']; label: string; configured: boolean }[];
   redirectBase: string;
+  /** 「資料夾」頁優先顯示的雲端（null＝跟預設空間相同） */
+  folderStorage: number | null;
 }
 
 export function Storages() {
@@ -81,6 +83,34 @@ export function Storages() {
         </div>
       ) : (
         <div className="stack">
+          {admin && data.items.length > 1 && (
+            <div className="card card-pad folder-pref">
+              <label className="field" style={{ margin: 0 }}>
+                <span>「檔案 → 資料夾」優先顯示</span>
+                <select
+                  className="select"
+                  value={data.folderStorage ?? ''}
+                  onChange={async (e) => {
+                    try {
+                      await api('/settings', { method: 'PUT', json: { folderStorage: e.target.value ? Number(e.target.value) : null } });
+                      toast('已更新資料夾頁優先顯示的雲端');
+                      reload();
+                    } catch (err) {
+                      toast((err as Error).message, 'error');
+                    }
+                  }}
+                >
+                  <option value="">跟預設空間相同（{data.items.find((x) => x.is_default)?.name ?? data.items[0]!.name}）</option>
+                  {data.items.map((x) => (
+                    <option key={x.id} value={x.id}>
+                      {x.name}
+                    </option>
+                  ))}
+                </select>
+                <small>成員打開「資料夾」時先看到這個雲端，切換按鈕也會排在第一個。成員還是可以自己切換；你改了這裡之後，大家下次打開會先看到新的設定。</small>
+              </label>
+            </div>
+          )}
           {data.items.map((s) => (
             <div key={s.id} className="card storage-card">
               <div className="storage-logo" style={{ background: LOGO[s.type]?.[0] }}>
@@ -91,6 +121,7 @@ export function Storages() {
                   <strong>{s.name}</strong>
                   <span className="badge muted">{s.typeLabel}</span>
                   {s.is_default ? <span className="badge info">預設</span> : null}
+                  {data.items.length > 1 && (data.folderStorage ? data.folderStorage === s.id : !!s.is_default) ? <span className="badge muted">資料夾頁優先</span> : null}
                   {s.ready ? <span className="badge ok">已連接</span> : <span className="badge warn">尚未授權</span>}
                 </div>
                 <div className="muted small" style={{ marginTop: 4 }}>

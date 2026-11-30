@@ -599,9 +599,12 @@ function publicStorage(row: StorageRow) {
 
 manage.get('/storages', async (c) => {
   const rows = (await c.env.DB.prepare('SELECT * FROM storages ORDER BY is_default DESC, id').all<StorageRow>()).results;
+  // 管理員指定「資料夾」頁優先顯示的雲端；沒指定或那個空間已移除時，用預設空間
+  const fs = Number(await getSetting(c.env, 'folder_storage')) || null;
+  const folderStorage = fs && rows.some((r) => r.id === fs) ? fs : null;
   // 非管理員只需要知道有哪些空間（瀏覽資料夾用），不顯示帳號、分享與連線細節
   if (c.get('user').role !== 'admin') {
-    return c.json({ items: rows.map((r) => ({ id: r.id, type: r.type, typeLabel: STORAGE_LABEL[r.type], name: r.name, root_folder: driveConfig(r).root_name ?? r.root_folder, is_default: r.is_default })), types: [], redirectBase: '' });
+    return c.json({ items: rows.map((r) => ({ id: r.id, type: r.type, typeLabel: STORAGE_LABEL[r.type], name: r.name, root_folder: driveConfig(r).root_name ?? r.root_folder, is_default: r.is_default })), types: [], redirectBase: '', folderStorage });
   }
   const usage = (await c.env.DB.prepare("SELECT storage_id, COUNT(*) AS n, COALESCE(SUM(size), 0) AS bytes FROM files WHERE status = 'done' GROUP BY storage_id").all<{ storage_id: number; n: number; bytes: number }>()).results;
   const types = (['gdrive', 'onedrive', 'dropbox', 'webdav'] as StorageType[]).map((t) => ({ type: t, label: STORAGE_LABEL[t], configured: t === 'webdav' || oauthConfigured(c.env, t) }));
@@ -622,6 +625,7 @@ manage.get('/storages', async (c) => {
       rootMissing: status.get(r.id)?.missing ?? false,
       extraFolders: status.get(r.id)?.extras ?? 0,
     })),
+    folderStorage,
     types,
     redirectBase: new URL(c.req.url).origin,
   });
@@ -896,12 +900,20 @@ async function saveAiSettings(c: Ctx, b: AiSettingsPatch): Promise<void> {
 
 manage.put('/settings', async (c) => {
   const me = need(c, 'admin');
-  const b = await readJson<{ ai?: AiSettingsPatch; outgoingWebhook?: string; outgoingWebhookSecret?: string; emailAllowedSenders?: string; publicOperator?: string; publicContact?: string; siteVerification?: string; fileTabs?: string[]; fileFields?: string[] }>(c);
+  const b = await readJson<{ ai?: AiSettingsPatch; outgoingWebhook?: string; outgoingWebhookSecret?: string; emailAllowedSenders?: string; publicOperator?: string; publicContact?: string; siteVerification?: string; fileTabs?: string[]; fileFields?: string[]; folderStorage?: number | null }>(c);
   if (b.ai) await saveAiSettings(c, b.ai);
   if (b.fileTabs !== undefined) {
     const tabs = cleanFileTabs(b.fileTabs);
     if (!tabs) throw bad('分頁設定格式不正確');
     await setSetting(c.env, 'file_tabs', JSON.stringify(tabs));
+  }
+  if (b.folderStorage !== undefined) {
+    if (b.folderStorage === null) await deleteSetting(c.env, 'folder_storage');
+    else {
+      const id = Number(b.folderStorage);
+      if (!Number.isInteger(id) || !(await c.env.DB.prepare('SELECT id FROM storages WHERE id = ?').bind(id).first())) throw bad('找不到這個雲端空間');
+      await setSetting(c.env, 'folder_storage', String(id));
+    }
   }
   if (b.fileFields !== undefined) {
     const fields = cleanFileFields(b.fileFields);

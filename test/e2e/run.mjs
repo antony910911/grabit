@@ -424,6 +424,17 @@ try {
   check('管理員可以自訂清單顯示的資訊（依固定順序、忽略不認得的）', r.status === 200 && JSON.stringify((await api('/api/me')).body.fileFields) === JSON.stringify(['group', 'size', 'summary']), JSON.stringify((await api('/api/me')).body.fileFields));
   check('清單顯示資訊格式錯誤會被拒絕', (await api('/api/settings', { method: 'PUT', body: JSON.stringify({ fileFields: 'size' }) })).status === 400);
   await api('/api/settings', { method: 'PUT', body: JSON.stringify({ fileFields: ['group', 'uploader', 'folder', 'time', 'version', 'tags', 'status'] }) });
+  // 管理員指定「資料夾」頁優先顯示的雲端
+  {
+    const st = (await api('/api/storages')).body;
+    check('資料夾頁優先顯示的雲端預設跟預設空間相同', st.folderStorage === null, JSON.stringify(st.folderStorage));
+    const pick = st.items[st.items.length - 1].id;
+    r = await api('/api/settings', { method: 'PUT', body: JSON.stringify({ folderStorage: pick }) });
+    check('管理員可以指定資料夾頁優先顯示的雲端', r.status === 200 && (await api('/api/storages')).body.folderStorage === pick, JSON.stringify(r.body));
+    check('指定不存在的雲端會被拒絕', (await api('/api/settings', { method: 'PUT', body: JSON.stringify({ folderStorage: 99999 }) })).status === 400);
+    await api('/api/settings', { method: 'PUT', body: JSON.stringify({ folderStorage: null }) });
+    check('可以改回跟預設空間相同', (await api('/api/storages')).body.folderStorage === null);
+  }
   // 個人的群組排列與隱藏
   r = await api('/api/me/prefs', { method: 'PUT', body: JSON.stringify({ groupOrder: ['Cgroup2', 'Cgroup1', 'Cgroup2', 42], hiddenGroups: ['Cadmin'] }) });
   const prefsNow = (await api('/api/me')).body.prefs;
