@@ -207,7 +207,7 @@ function ApiTokens() {
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(fresh);
-      toast('已複製，到 Mothership 的「設定 → 連接 → Grabit」貼上');
+      toast('已複製，到 Mothership 的「設定 → 和其他 App 連動 → Grabit」貼上');
     } catch {
       toast('無法自動複製，請手動選取後複製', 'error');
     }
@@ -221,7 +221,7 @@ function ApiTokens() {
       {fresh && (
         <div className="notice info" style={{ marginBottom: 12, flexDirection: 'column', alignItems: 'stretch' }}>
           <p className="small" style={{ margin: '0 0 8px' }}>
-            這是你的新金鑰，<b>只會顯示這一次</b>。複製後到 Mothership 的「設定 → 連接 → Grabit」貼上。
+            這是你的新金鑰，<b>只會顯示這一次</b>。複製後到 Mothership 的「設定 → 和其他 App 連動 → Grabit」貼上。
           </p>
           <div className="row">
             <input className="mono" readOnly value={fresh} onFocus={(e) => e.target.select()} style={{ flex: 1, minWidth: 0 }} />
