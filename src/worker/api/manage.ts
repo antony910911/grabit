@@ -179,6 +179,32 @@ manage.delete('/me/tokens/:id', async (c) => {
   return c.json({ revoked: r.meta.changes ?? 0 });
 });
 
+/** 分享出去的附件：自己的；管理員看得到全部 */
+manage.get('/me/shares', async (c) => {
+  const u = c.get('user');
+  const admin = u.role === 'admin';
+  const sql = `SELECT s.id, s.file_id, s.email, s.label, s.created_at, s.last_used, COALESCE(f.stored_name, f.original_name) AS name
+    FROM file_shares s LEFT JOIN files f ON f.id = s.file_id
+    WHERE s.revoked_at IS NULL ${admin ? '' : 'AND s.email = ?'} ORDER BY s.created_at DESC LIMIT 200`;
+  const stmt = c.env.DB.prepare(sql);
+  const r = await (admin ? stmt : stmt.bind(u.email)).all<{ id: string; file_id: number; email: string; label: string; created_at: string; last_used: string | null; name: string | null }>();
+  return c.json({ items: r.results.map((t) => ({ ...t, id: t.id.slice(0, 16) })) });
+});
+
+manage.delete('/me/shares/:id', async (c) => {
+  const u = c.get('user');
+  const prefix = c.req.param('id');
+  if (!/^[0-9a-f]{16}$/.test(prefix)) throw bad('分享 ID 不正確');
+  const admin = u.role === 'admin';
+  const r = await c.env.DB.prepare(
+    `UPDATE file_shares SET revoked_at = datetime('now') WHERE revoked_at IS NULL AND substr(id, 1, 16) = ? ${admin ? '' : 'AND email = ?'}`,
+  )
+    .bind(...(admin ? [prefix] : [prefix, u.email]))
+    .run();
+  if (r.meta.changes) await log(c.env, 'info', 'login', `${u.email} 撤銷附件分享`);
+  return c.json({ revoked: r.meta.changes ?? 0 });
+});
+
 /** 登出其他裝置（保留目前這台） */
 manage.post('/me/logout-others', async (c) => {
   const u = c.get('user');

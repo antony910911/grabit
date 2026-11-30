@@ -2,6 +2,8 @@
 // - 用每位成員自己產生的金鑰（Authorization: Bearer gbt_…）驗證，權限與這位成員在 GrabIt 裡相同。
 // - 只讀：不能搬移、改名、刪除，也看不到其他工具的資料；GrabIt 不會反過來呼叫對方。
 // - 開檔：先 POST /files/:id/access 重新檢查權限，拿到 5 分鐘有效的下載網址；下載時會再檢查一次金鑰與權限。
+// - 分享：POST /files/:id/share 替「這一個檔案」開一張分享憑證（gbs_…），交給其他人（例如看得到卡片的專案成員）。
+//   拿憑證的人用 POST /shared/access 開檔，不需要金鑰；權限以建立的人為準，建立的人看不到了，憑證也就失效。
 import { Hono, type Context } from 'hono';
 import type { Env } from '../env';
 import { getFile, getSetting, setSetting, type FileRow } from '../db';
@@ -12,6 +14,7 @@ import { randomToken, sha256Hex } from '../auth/session';
 import type { AppEnv } from './util';
 
 export const TOKEN_PREFIX = 'gbt_';
+export const SHARE_PREFIX = 'gbs_';
 /** 下載網址有效秒數 */
 export const ACCESS_TTL = 300;
 
@@ -45,6 +48,25 @@ async function tokenUser(env: Env, tokenId: string): Promise<CurrentUser | null>
   const row = await env.DB.prepare('SELECT email FROM api_tokens WHERE id = ? AND revoked_at IS NULL').bind(tokenId).first<{ email: string }>();
   if (!row) return null;
   return loadUser(env, row.email);
+}
+
+/** 產生一張檔案分享憑證（只回傳這一次）；資料庫只存雜湊 */
+export async function createShare(env: Env, email: string, fileId: number, label: string): Promise<{ share: string; id: string }> {
+  const share = SHARE_PREFIX + randomToken(32);
+  const id = await sha256Hex(share);
+  await env.DB.prepare('INSERT INTO file_shares (id, file_id, email, label) VALUES (?, ?, ?, ?)')
+    .bind(id, fileId, email.toLowerCase(), label.trim().slice(0, 120))
+    .run();
+  return { share, id };
+}
+
+/** 分享憑證對應的檔案；憑證撤銷、建立的人被移除或已看不到這個檔案，都回傳 null */
+async function shareFile(env: Env, shareId: string, fileId?: number): Promise<FileRow | null> {
+  const row = await env.DB.prepare('SELECT file_id, email FROM file_shares WHERE id = ? AND revoked_at IS NULL').bind(shareId).first<{ file_id: number; email: string }>();
+  if (!row || (fileId !== undefined && row.file_id !== fileId)) return null;
+  const owner = await loadUser(env, row.email);
+  if (!owner) return null;
+  return visibleDone(env, owner, row.file_id);
 }
 
 async function signingKey(env: Env): Promise<CryptoKey> {
@@ -110,12 +132,19 @@ external.get('/dl/:id', async (c) => {
   const exp = Number(c.req.query('x'));
   const inline = c.req.query('i') === '1';
   const sig = c.req.query('s') ?? '';
+  const viaShare = c.req.query('k') === 's';
   if (!Number.isInteger(id) || !/^[0-9a-f]{64}$/.test(tokenId) || !Number.isInteger(exp)) return fail(c, 400, 'bad_link', '下載網址不完整');
   if (exp < Math.floor(Date.now() / 1000)) return fail(c, 403, 'link_expired', '下載網址已過期，請回到原本的工具重新開啟');
-  if (!(await verifyAccess(c.env, id, tokenId, exp, inline, sig))) return fail(c, 403, 'bad_link', '下載網址不正確');
-  const user = await tokenUser(c.env, tokenId);
-  if (!user) return fail(c, 403, 'revoked', '這把金鑰已撤銷或成員已被移除');
-  const file = await visibleDone(c.env, user, id);
+  if (!(await verifyAccess(c.env, id, viaShare ? `share:${tokenId}` : tokenId, exp, inline, sig))) return fail(c, 403, 'bad_link', '下載網址不正確');
+  let file: FileRow | null;
+  if (viaShare) {
+    file = await shareFile(c.env, tokenId, id);
+    if (!file) return fail(c, 403, 'revoked', '這個分享已撤銷，或分享的人已經沒有權限');
+  } else {
+    const user = await tokenUser(c.env, tokenId);
+    if (!user) return fail(c, 403, 'revoked', '這把金鑰已撤銷或成員已被移除');
+    file = await visibleDone(c.env, user, id);
+  }
   if (!file) return fail(c, 404, 'not_found', '找不到檔案，或你沒有權限');
   if (!file.drive_file_id) return fail(c, 404, 'not_found', '檔案尚未上傳');
   const storage = await getStorage(c.env, file.storage_id);
@@ -130,6 +159,46 @@ external.get('/dl/:id', async (c) => {
       'X-Content-Type-Options': 'nosniff',
     },
   });
+});
+
+async function readBody(c: Context<ExtEnv>): Promise<{ share?: unknown; inline?: unknown; label?: unknown }> {
+  try {
+    return ((await c.req.json()) as Record<string, unknown> | null) ?? {};
+  } catch {
+    return {};
+  }
+}
+
+async function shareIdOf(body: { share?: unknown }): Promise<string | null> {
+  const share = typeof body.share === 'string' ? body.share.trim() : '';
+  if (!share.startsWith(SHARE_PREFIX) || share.length > 200) return null;
+  return sha256Hex(share);
+}
+
+/** 用分享憑證開檔（不需要金鑰）：body { share, inline }，回傳 5 分鐘有效的下載網址 */
+external.post('/shared/access', async (c) => {
+  const body = await readBody(c);
+  const shareId = await shareIdOf(body);
+  if (!shareId) return fail(c, 400, 'bad_share', '分享憑證不正確');
+  const file = await shareFile(c.env, shareId);
+  if (!file) return fail(c, 404, 'not_found', '這個分享已撤銷，或分享的人已經沒有權限');
+  await c.env.DB.prepare("UPDATE file_shares SET last_used = datetime('now') WHERE id = ? AND (last_used IS NULL OR last_used < datetime('now', '-5 minutes'))")
+    .bind(shareId)
+    .run();
+  const inline = !!body.inline;
+  const exp = Math.floor(Date.now() / 1000) + ACCESS_TTL;
+  const sig = await signAccess(c.env, file.id, `share:${shareId}`, exp, inline);
+  const url = new URL(`/ext/v1/dl/${file.id}`, c.req.url);
+  url.search = new URLSearchParams({ t: shareId, k: 's', x: String(exp), ...(inline ? { i: '1' } : {}), s: sig }).toString();
+  return c.json({ url: url.toString(), expires_at: new Date(exp * 1000).toISOString(), name: file.stored_name ?? file.original_name });
+});
+
+/** 撤銷分享憑證（例如附件從卡片移除時）：拿得到憑證的人就能撤銷 */
+external.post('/shared/revoke', async (c) => {
+  const shareId = await shareIdOf(await readBody(c));
+  if (!shareId) return fail(c, 400, 'bad_share', '分享憑證不正確');
+  const r = await c.env.DB.prepare("UPDATE file_shares SET revoked_at = datetime('now') WHERE id = ? AND revoked_at IS NULL").bind(shareId).run();
+  return c.json({ revoked: r.meta.changes ?? 0 });
 });
 
 // 其他路徑都要金鑰
@@ -210,6 +279,17 @@ external.post('/files/:id/access', async (c) => {
   const url = new URL(`/ext/v1/dl/${file.id}`, c.req.url);
   url.search = new URLSearchParams({ t: tokenId, x: String(exp), ...(inline ? { i: '1' } : {}), s: sig }).toString();
   return c.json({ url: url.toString(), expires_at: new Date(exp * 1000).toISOString(), name: file.stored_name ?? file.original_name });
+});
+
+/** 替這一個檔案開分享憑證（自己要看得到這個檔案）：body { label }，回傳 { share }（只會給這一次） */
+external.post('/files/:id/share', async (c) => {
+  const user = c.get('user');
+  const file = await visibleDone(c.env, user, Number(c.req.param('id')));
+  if (!file) return fail(c, 404, 'not_found', '找不到檔案，或你沒有權限');
+  const body = await readBody(c);
+  const label = typeof body.label === 'string' ? body.label : '';
+  const { share } = await createShare(c.env, user.email, file.id, label);
+  return c.json({ share });
 });
 
 external.all('*', (c) => fail(c, 404, 'not_found', '沒有這個 API'));

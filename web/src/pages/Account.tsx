@@ -156,6 +156,7 @@ export function Account({ me, onPrefs }: { me: Me | null; onPrefs: (p: ThemePref
         )}
 
         {!me?.demo && <ApiTokens />}
+        {!me?.demo && <FileShares admin={me?.role === 'admin'} />}
 
         <section className="card card-pad">
           <h2>你可以做的事</h2>
@@ -248,6 +249,54 @@ function ApiTokens() {
       <button className="btn" onClick={create}>
         產生新金鑰
       </button>
+    </section>
+  );
+}
+
+type ShareItem = { id: string; file_id: number; email: string; label: string; created_at: string; last_used: string | null; name: string | null };
+
+/** 掛在其他工具（Mothership 卡片）上的附件分享：看得到那張卡片的人都能開這一個檔案 */
+function FileShares({ admin }: { admin: boolean }) {
+  const toast = useToast();
+  const [items, setItems] = useState<ShareItem[] | null>(null);
+  const load = () =>
+    api<{ items: ShareItem[] }>('/me/shares')
+      .then((r) => setItems(r.items))
+      .catch(() => setItems([]));
+  useEffect(() => {
+    void load();
+  }, []);
+  const revoke = async (id: string) => {
+    await api(`/me/shares/${id}`, { method: 'DELETE' });
+    toast('已撤銷，這個附件在卡片上就打不開了');
+    void load();
+  };
+  return (
+    <section className="card card-pad">
+      <h2>分享出去的附件</h2>
+      <p className="muted small" style={{ margin: '4px 0 12px' }}>
+        在 Mothership 卡片上掛 GrabIt 檔案時，看得到那張卡片的人都能開<b>這一個檔案</b>（不需要 GrabIt 帳號，也看不到其他檔案）。
+        附件從卡片移除、分享的人被移出成員或自己已看不到這個檔案時，會自動失效。
+        {admin && '你是管理員，這裡列出所有人的分享。'}
+      </p>
+      {items && items.length === 0 && <p className="muted small">目前沒有分享。</p>}
+      {items && items.length > 0 && (
+        <ul className="plain-list" style={{ margin: 0, padding: 0, listStyle: 'none' }}>
+          {items.map((t) => (
+            <li key={t.id} className="row" style={{ justifyContent: 'space-between', padding: '6px 0' }}>
+              <span className="small">
+                <b>{t.name ?? `檔案 #${t.file_id}`}</b>
+                {t.label ? `・${t.label}` : ''}
+                {admin ? `・${t.email}` : ''}・{t.created_at.slice(0, 10)}
+                {t.last_used ? `・最近開啟 ${t.last_used.slice(0, 16)}` : ''}
+              </span>
+              <button className="btn danger sm" onClick={() => revoke(t.id)}>
+                撤銷
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
     </section>
   );
 }
