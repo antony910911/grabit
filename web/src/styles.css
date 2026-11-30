@@ -88,7 +88,8 @@ code { font: calc(13px * var(--fs)) ui-monospace, SFMono-Regular, Menlo, monospa
 
 .bottom-nav {
   position: fixed; inset: auto 0 0 0; z-index: 20;
-  display: grid; grid-template-columns: repeat(5, 1fr);
+  /* 按鈕數量依身分不同（4 或 5 個），平均分配寬度 */
+  display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr);
   height: calc(var(--nav-h) + env(safe-area-inset-bottom)); padding-bottom: env(safe-area-inset-bottom);
   background: color-mix(in srgb, var(--surface) 92%, transparent);
   backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
@@ -395,6 +396,7 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 .tree-count { font-size: calc(12px * var(--fs)); color: var(--muted); font-variant-numeric: tabular-nums; }
 .tag-dot { width: 10px; height: 10px; border-radius: 50%; flex: none; margin: 0 6px 0 4px; }
 .finder-main { display: flex; flex-direction: column; min-width: 0; overflow: hidden; }
+.storage-switch { display: none; }
 .finder-bar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--border); min-height: 52px; }
 .finder-bar .btn.icon svg { width: 20px; height: 20px; }
 .crumbs { flex: 1; min-width: 0; display: flex; align-items: center; overflow-x: auto; white-space: nowrap; scrollbar-width: none; }
@@ -431,6 +433,14 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
   .f-row .f-meta, .f-row .f-size { display: none; }
   .f-row.f-head { display: none; }
   .finder-tip { display: none; }
+  .storage-switch { display: flex; gap: 6px; overflow-x: auto; padding: 8px 10px; border-bottom: 1px solid var(--border); scrollbar-width: none; }
+  .storage-switch button {
+    flex: none; display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 14px;
+    border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--muted);
+    font: inherit; font-size: calc(13px * var(--fs)); cursor: pointer;
+  }
+  .storage-switch button.active { background: var(--accent-soft); border-color: transparent; color: var(--accent); font-weight: 600; }
+  .storage-switch svg { width: 16px; height: 16px; }
 }
 /* 標籤模式在手機上：左側清單改成可以橫向捲動的標籤列 */
 @media (max-width: 899px) {
