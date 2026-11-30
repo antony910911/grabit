@@ -242,14 +242,42 @@ function FolderMode({ tick, editable, onOpen, refresh }: ModeProps) {
   const [path, setPath] = useState(() => currentUrl().searchParams.get('path') ?? '');
   const stats = useLoad(() => (sid ? api<{ items: FolderStat[] }>(`/folders?storage=${sid}`) : Promise.resolve({ items: [] })), [sid, tick]);
   const files = useLoad(
-    () => (sid && path ? api<{ items: FileItem[] }>(`/files?status=all&storage=${sid}&folder=${encodeURIComponent(path)}&recursive=0&limit=200`) : Promise.resolve({ items: [] as FileItem[] })),
+    () => (sid && path ? api<{ items: FileItem[] }>(`/files?status=all&storage=${sid}&folder=${encodeURIComponent(path)}&recursive=0&limit=200&showHidden=1`) : Promise.resolve({ items: [] as FileItem[] })),
     [sid, path, tick],
   );
   const [rename, setRename] = useState<string | null>(null);
+  // 像一般資料夾一樣，點欄位標題排序（資料夾一律排在檔案前面）
+  const [fsort, setFsort] = useState<{ key: 'name' | 'time' | 'size'; dir: 'asc' | 'desc' }>(() => {
+    try {
+      const v = JSON.parse(localStorage.getItem('grabit-folder-sort') ?? 'null') as { key: 'name' | 'time' | 'size'; dir: 'asc' | 'desc' } | null;
+      if (v && ['name', 'time', 'size'].includes(v.key) && ['asc', 'desc'].includes(v.dir)) return v;
+    } catch {
+      // 私密瀏覽等情況
+    }
+    return { key: 'name', dir: 'asc' };
+  });
+  const sortBy = (key: 'name' | 'time' | 'size') => {
+    const next = { key, dir: fsort.key === key ? (fsort.dir === 'asc' ? 'desc' : 'asc') : key === 'name' ? 'asc' : 'desc' } as const;
+    setFsort(next);
+    try {
+      localStorage.setItem('grabit-folder-sort', JSON.stringify(next));
+    } catch {
+      // 存不了就只套用這一次
+    }
+  };
   const all = stats.data?.items ?? [];
   const top = useMemo(() => childrenOf(all, ''), [all]);
   const kids = useMemo(() => childrenOf(all, path), [all, path]);
   const crumbs = path ? path.split('/') : [];
+  const sign = fsort.dir === 'asc' ? 1 : -1;
+  const byName = (a: string, b: string) => a.localeCompare(b, 'zh-Hant', { numeric: true });
+  // 資料夾沒有日期：依日期排時資料夾維持名稱順序
+  const sortedKids = fsort.key === 'time' ? kids : [...kids].sort((a, b) => sign * (fsort.key === 'size' ? a.bytes - b.bytes || byName(a.name, b.name) : byName(a.name, b.name)));
+  const sortedFiles = [...(files.data?.items ?? [])].sort((a, b) => {
+    const name = (f: FileItem) => f.stored_name ?? f.original_name;
+    const d = fsort.key === 'size' ? (a.size ?? 0) - (b.size ?? 0) : fsort.key === 'time' ? byName(a.received_at, b.received_at) : byName(name(a), name(b));
+    return sign * d || byName(name(a), name(b));
+  });
   const rootName = storages.data?.items.find((s) => s.id === sid)?.root_folder ?? 'GrabIt';
 
   const go = (p: string) => {
@@ -346,17 +374,26 @@ function FolderMode({ tick, editable, onOpen, refresh }: ModeProps) {
           )}
         </div>
         <div className="f-list">
-          <div className="f-row f-head" aria-hidden="true">
+          <div className="f-row f-head" role="group" aria-label="排序">
             <span className="f-icon" />
-            <span className="f-name">名稱</span>
-            <span className="f-meta">日期／內容</span>
-            <span className="f-size">大小</span>
+            {(
+              [
+                ['name', '名稱', 'f-name'],
+                ['time', '日期', 'f-meta'],
+                ['size', '大小', 'f-size'],
+              ] as const
+            ).map(([key, label, cls]) => (
+              <button key={key} className={`${cls} f-sort ${fsort.key === key ? 'on' : ''}`} onClick={() => sortBy(key)} aria-pressed={fsort.key === key}>
+                {label}
+                {fsort.key === key && <Icon name={fsort.dir === 'asc' ? 'up' : 'down'} />}
+              </button>
+            ))}
             <span className="f-chev" />
           </div>
-          {kids.map((c) => (
+          {sortedKids.map((c) => (
             <FolderRow key={c.path} c={c} go={go} onDrop={drop} editable={editable} />
           ))}
-          {files.data?.items.map((f) => (
+          {sortedFiles.map((f) => (
             <FileLine key={f.id} f={f} onOpen={onOpen} editable={editable} />
           ))}
           {!stats.loading && !files.loading && !kids.length && !files.data?.items.length && (

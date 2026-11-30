@@ -42,6 +42,26 @@ function arrangeGroups<T extends { id: string }>(groups: T[], order: string[], h
     .map(({ g }) => g);
 }
 
+/** 清單排序：點一下依那一欄排，再點一下反過來 */
+const SORT_KEYS: { key: string; label: string; dir: 'asc' | 'desc' }[] = [
+  { key: 'time', label: '時間', dir: 'desc' },
+  { key: 'name', label: '名稱', dir: 'asc' },
+  { key: 'uploader', label: '上傳者', dir: 'asc' },
+  { key: 'type', label: '類型', dir: 'asc' },
+  { key: 'size', label: '大小', dir: 'desc' },
+];
+type Sort = { key: string; dir: 'asc' | 'desc' };
+const SORT_STORE = 'grabit-file-sort';
+function readSort(): Sort {
+  try {
+    const v = JSON.parse(localStorage.getItem(SORT_STORE) ?? 'null') as Sort | null;
+    if (v && SORT_KEYS.some((k) => k.key === v.key) && (v.dir === 'asc' || v.dir === 'desc')) return v;
+  } catch {
+    // 私密瀏覽等情況
+  }
+  return { key: 'time', dir: 'desc' };
+}
+
 const TYPES: [string, string][] = [
   ['', '所有類型'],
   ['pdf', 'PDF'],
@@ -107,6 +127,7 @@ function FilterSection<T>({
   limit = 6,
   footer,
   pinned,
+  action,
 }: {
   id: string;
   title: string;
@@ -119,12 +140,14 @@ function FilterSection<T>({
   footer?: ReactNode;
   /** 一定排在前面、不受數量限制的項目（例如釘選的上傳者） */
   pinned?: (t: T) => boolean;
+  /** 標題旁邊的小按鈕（例如排列群組） */
+  action?: ReactNode;
 }) {
   const storeKey = `grabit-src-open-${id}`;
   const [open, setOpen] = useState(() => readPref(storeKey, true));
   const [q, setQ] = useState('');
   const [all, setAll] = useState(false);
-  if (!items.length && !footer) return null;
+  if (!items.length && !footer && !action) return null;
   const toggle = () => {
     setOpen(!open);
     try {
@@ -142,14 +165,17 @@ function FilterSection<T>({
   for (const t of active) if (!shown.includes(t)) shown = [...shown, t];
   return (
     <div className="src-section">
-      <button className="src-head" onClick={toggle} aria-expanded={open}>
-        <h4>
-          {title}
-          {!open && active.length > 0 && <span className="src-dot" aria-label="有套用篩選" />}
-        </h4>
-        <span className="src-head-n">{items.length || ''}</span>
-        <Icon name={open ? 'up' : 'down'} />
-      </button>
+      <div className="src-head-row">
+        <button className="src-head" onClick={toggle} aria-expanded={open}>
+          <h4>
+            {title}
+            {!open && active.length > 0 && <span className="src-dot" aria-label="有套用篩選" />}
+          </h4>
+          <span className="src-head-n">{items.length || ''}</span>
+          <Icon name={open ? 'up' : 'down'} />
+        </button>
+        {action}
+      </div>
       {open ? (
         <>
           {items.length > limit + 2 && <input className="input src-search" type="search" placeholder={`搜尋${title}`} value={q} onChange={(e) => setQ(e.target.value)} aria-label={`搜尋${title}`} />}
@@ -231,10 +257,11 @@ export function SourcePanel({
             g.count,
           )
         }
-        footer={
+        action={
           sources.groups.length > 1 ? (
-            <button className="src src-more" onClick={onArrange}>
-              排列／隱藏群組{hiddenCount ? `（已隱藏 ${hiddenCount} 個）` : ''}
+            <button className="src-action" onClick={onArrange} title={hiddenCount ? `排列／隱藏群組（已隱藏 ${hiddenCount} 個）` : '排列／隱藏群組'} aria-label={hiddenCount ? `排列或隱藏群組，已隱藏 ${hiddenCount} 個` : '排列或隱藏群組'}>
+              <Icon name="rules" />
+              {hiddenCount > 0 && <span>{hiddenCount}</span>}
             </button>
           ) : undefined
         }
@@ -384,6 +411,17 @@ export function Files() {
   const [bulkLabel, setBulkLabel] = useState(false);
   const [filterSheet, setFilterSheet] = useState(false);
   const [arrange, setArrange] = useState(false);
+  const [sort, setSortState] = useState<Sort>(readSort);
+  const setSort = (key: string) => {
+    const def = SORT_KEYS.find((k) => k.key === key)!;
+    const next: Sort = sort.key === key ? { key, dir: sort.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: def.dir };
+    setSortState(next);
+    try {
+      localStorage.setItem(SORT_STORE, JSON.stringify(next));
+    } catch {
+      // 存不了就只套用這一次
+    }
+  };
   const [uploading, setUploading] = useState(false);
   const [aliasDraft, setAliasDraft] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -430,7 +468,7 @@ export function Files() {
   const load = async (offset: number) => {
     setLoading(true);
     try {
-      const p = new URLSearchParams({ status: filters.status, q: query, offset: String(offset), limit: '50' });
+      const p = new URLSearchParams({ status: filters.status, q: query, offset: String(offset), limit: '50', sort: sort.key, dir: sort.dir });
       for (const k of ['group', 'tag', 'year', 'type', 'uploader'] as const) if (filters[k]) p.set(k, filters[k]);
       if (filters.latest) p.set('latest', '1');
       const r = await api<{ items: FileItem[]; hasMore: boolean }>(`/files?${p}`);
@@ -448,7 +486,7 @@ export function Files() {
     void load(0);
     setSelected(new Set());
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filters, query, tick]);
+  }, [filters, query, tick, sort]);
 
   const refresh = () => setTick((t) => t + 1);
   const toggle = (id: number) => {
@@ -660,6 +698,18 @@ export function Files() {
 
           {error && <ErrorBox message={error} onRetry={refresh} />}
           <div className="card">
+            <div className="sort-bar" role="group" aria-label="排序">
+              <span className="muted">排序</span>
+              {SORT_KEYS.map((k) => {
+                const on = sort.key === k.key;
+                return (
+                  <button key={k.key} className={on ? 'on' : ''} onClick={() => setSort(k.key)} aria-pressed={on} title={on ? `目前依${k.label}${sort.dir === 'asc' ? '由小到大' : '由大到小'}排列，再點一下反過來` : `依${k.label}排列`}>
+                    {k.label}
+                    {on && <Icon name={sort.dir === 'asc' ? 'up' : 'down'} />}
+                  </button>
+                );
+              })}
+            </div>
             {loading && !items.length ? (
               <Loading />
             ) : items.length === 0 ? (
@@ -708,7 +758,7 @@ export function Files() {
           </div>
         </Sheet>
       )}
-      {arrange && sources.data && <ArrangeGroups groups={sources.data.groups} onClose={() => setArrange(false)} />}
+      {arrange && sources.data && <ArrangeGroups groups={sources.data.groups} onClose={() => setArrange(false)} onSaved={refresh} />}
       {bulkLabel && (
         <BulkLabel
           ids={[...selected]}
@@ -739,7 +789,7 @@ export function Files() {
 }
 
 /** 每個人自己排列、隱藏檔案頁「群組」篩選裡的群組（存在帳號裡，換裝置也一樣） */
-function ArrangeGroups({ groups, onClose }: { groups: Sources['groups']; onClose: () => void }) {
+function ArrangeGroups({ groups, onClose, onSaved }: { groups: Sources['groups']; onClose: () => void; onSaved: () => void }) {
   const me = useMe();
   const toast = useToast();
   const order = me?.prefs?.groupOrder ?? [];
@@ -760,6 +810,7 @@ function ArrangeGroups({ groups, onClose }: { groups: Sources['groups']; onClose
       await api('/me/prefs', { method: 'PUT', json: next });
       window.dispatchEvent(new Event('grabit-me-changed'));
       toast('已更新群組的排列');
+      onSaved();
       onClose();
     } catch (e) {
       toast((e as Error).message, 'error');
@@ -785,7 +836,7 @@ function ArrangeGroups({ groups, onClose }: { groups: Sources['groups']; onClose
       }
     >
       <p className="muted small" style={{ marginTop: 0 }}>
-        只影響你自己看到的「群組」篩選清單，其他成員不受影響。隱藏的群組檔案還是會出現在「全部檔案」和搜尋結果裡。
+        只影響你自己，其他成員不受影響。隱藏的群組連同它的檔案都不會出現在檔案清單、搜尋結果和總覽的數字裡；從「群組」頁點檔案數，或在「資料夾」檢視（雲端上的實際位置），還是看得到。
       </p>
       <ul className="arrange-list">
         {list.map((g, i) => {
