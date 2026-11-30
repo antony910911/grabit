@@ -25,9 +25,25 @@ const PALETTES = ['indigo', 'ocean', 'forest', 'terracotta', 'plum', 'graphite']
 const MODES = ['system', 'light', 'dark'];
 const FONT_SIZES = ['sm', 'md', 'lg', 'xl'];
 
-async function readPrefs(c: Ctx, email: string): Promise<{ mode: string; palette: string; fontSize: string }> {
+interface Prefs {
+  mode: string;
+  palette: string;
+  fontSize: string;
+  /** 檔案頁「群組」篩選的排列順序（群組 ID），沒列到的排在後面 */
+  groupOrder: string[];
+  /** 檔案頁「群組」篩選裡不想看到的群組 */
+  hiddenGroups: string[];
+}
+
+/** 群組 ID 清單：只收字串、去重、限制長度與數量 */
+function idList(v: unknown): string[] | null {
+  if (!Array.isArray(v)) return null;
+  return [...new Set(v.filter((x): x is string => typeof x === 'string' && x.length > 0 && x.length <= 128))].slice(0, 500);
+}
+
+async function readPrefs(c: Ctx, email: string): Promise<Prefs> {
   const row = await c.env.DB.prepare('SELECT prefs FROM users WHERE email = ?').bind(email).first<{ prefs: string | null }>();
-  let p: { mode?: string; palette?: string; fontSize?: string } = {};
+  let p: { mode?: string; palette?: string; fontSize?: string; groupOrder?: unknown; hiddenGroups?: unknown } = {};
   try {
     p = JSON.parse(row?.prefs || '{}');
   } catch {
@@ -37,18 +53,24 @@ async function readPrefs(c: Ctx, email: string): Promise<{ mode: string; palette
     mode: MODES.includes(p.mode ?? '') ? p.mode! : 'system',
     palette: PALETTES.includes(p.palette ?? '') ? p.palette! : 'indigo',
     fontSize: FONT_SIZES.includes(p.fontSize ?? '') ? p.fontSize! : 'md',
+    groupOrder: idList(p.groupOrder) ?? [],
+    hiddenGroups: idList(p.hiddenGroups) ?? [],
   };
 }
 
-/** 個人外觀設定（每個人都可以改自己的） */
+/** 個人設定：外觀、檔案頁群組的排列與隱藏（每個人都可以改自己的） */
 manage.put('/me/prefs', async (c) => {
   const u = c.get('user');
-  const b = await readJson<{ mode?: string; palette?: string; fontSize?: string }>(c);
+  const b = await readJson<{ mode?: string; palette?: string; fontSize?: string; groupOrder?: unknown; hiddenGroups?: unknown }>(c);
   const cur = await readPrefs(c, u.email);
-  const next = {
+  if (b.groupOrder !== undefined && !idList(b.groupOrder)) throw bad('群組排列格式不正確');
+  if (b.hiddenGroups !== undefined && !idList(b.hiddenGroups)) throw bad('隱藏群組格式不正確');
+  const next: Prefs = {
     mode: b.mode && MODES.includes(b.mode) ? b.mode : cur.mode,
     palette: b.palette && PALETTES.includes(b.palette) ? b.palette : cur.palette,
     fontSize: b.fontSize && FONT_SIZES.includes(b.fontSize) ? b.fontSize : cur.fontSize,
+    groupOrder: b.groupOrder !== undefined ? idList(b.groupOrder)! : cur.groupOrder,
+    hiddenGroups: b.hiddenGroups !== undefined ? idList(b.hiddenGroups)! : cur.hiddenGroups,
   };
   await c.env.DB.prepare('UPDATE users SET prefs = ? WHERE email = ?').bind(JSON.stringify(next), u.email).run();
   return c.json(next);
@@ -62,6 +84,23 @@ function cleanFileTabs(v: unknown): string[] | null {
   if (!Array.isArray(v)) return null;
   const picked = FILE_TABS.filter((k) => k !== 'all' && v.includes(k));
   return ['all', ...picked];
+}
+
+/** 「檔案」清單每一列要顯示的資訊；管理員在系統設定裡挑 */
+const FILE_FIELDS = ['group', 'uploader', 'folder', 'storage', 'time', 'size', 'version', 'tags', 'summary', 'status'] as const;
+const DEFAULT_FILE_FIELDS = ['group', 'uploader', 'folder', 'time', 'version', 'tags', 'status'];
+
+function cleanFileFields(v: unknown): string[] | null {
+  if (!Array.isArray(v)) return null;
+  return FILE_FIELDS.filter((k) => v.includes(k));
+}
+
+async function fileFields(env: Env): Promise<string[]> {
+  try {
+    return cleanFileFields(JSON.parse((await getSetting(env, 'file_fields')) ?? 'null')) ?? DEFAULT_FILE_FIELDS;
+  } catch {
+    return DEFAULT_FILE_FIELDS;
+  }
 }
 
 async function fileTabs(env: Env): Promise<string[]> {
@@ -85,6 +124,7 @@ manage.get('/me', async (c) => {
     semantic: !!(c.env.AI && c.env.VECTORIZE),
     demo: !!c.env.DEMO_AI,
     fileTabs: await fileTabs(c.env),
+    fileFields: await fileFields(c.env),
   });
 });
 
@@ -781,6 +821,7 @@ manage.get('/settings', async (c) => {
     fullText: await hasFts(c.env),
     semantic: !!(c.env.AI && c.env.VECTORIZE),
     fileTabs: await fileTabs(c.env),
+    fileFields: await fileFields(c.env),
     outgoingWebhook: (await getSetting(c.env, 'webhook_url')) ?? '',
     outgoingWebhookSecretSet: !!(await getSetting(c.env, 'webhook_secret')),
     emailAllowedSenders: (await getSetting(c.env, 'email_allowed_senders')) ?? '',
@@ -849,12 +890,17 @@ async function saveAiSettings(c: Ctx, b: AiSettingsPatch): Promise<void> {
 
 manage.put('/settings', async (c) => {
   const me = need(c, 'admin');
-  const b = await readJson<{ ai?: AiSettingsPatch; outgoingWebhook?: string; outgoingWebhookSecret?: string; emailAllowedSenders?: string; publicOperator?: string; publicContact?: string; siteVerification?: string; fileTabs?: string[] }>(c);
+  const b = await readJson<{ ai?: AiSettingsPatch; outgoingWebhook?: string; outgoingWebhookSecret?: string; emailAllowedSenders?: string; publicOperator?: string; publicContact?: string; siteVerification?: string; fileTabs?: string[]; fileFields?: string[] }>(c);
   if (b.ai) await saveAiSettings(c, b.ai);
   if (b.fileTabs !== undefined) {
     const tabs = cleanFileTabs(b.fileTabs);
     if (!tabs) throw bad('分頁設定格式不正確');
     await setSetting(c.env, 'file_tabs', JSON.stringify(tabs));
+  }
+  if (b.fileFields !== undefined) {
+    const fields = cleanFileFields(b.fileFields);
+    if (!fields) throw bad('顯示資訊設定格式不正確');
+    await setSetting(c.env, 'file_fields', JSON.stringify(fields));
   }
   // 公開頁面（關於、隱私權政策、服務條款）上顯示的營運者與聯絡方式，以及 Google 網站驗證
   if (b.publicOperator !== undefined) {

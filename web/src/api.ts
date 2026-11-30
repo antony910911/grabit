@@ -53,6 +53,8 @@ export interface Me {
   demo: boolean;
   /** 「檔案」頁上排要顯示的狀態分頁 */
   fileTabs?: string[];
+  /** 「檔案」清單每一列要顯示的資訊 */
+  fileFields?: string[];
 }
 
 export interface Tag {

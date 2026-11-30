@@ -7,6 +7,10 @@ export interface ThemePrefs {
   palette: Palette;
   /** 整個畫面的字體大小（只放大文字，版面寬度不變） */
   fontSize?: FontSize;
+  /** 檔案頁「群組」篩選的排列順序（群組 ID） */
+  groupOrder?: string[];
+  /** 檔案頁「群組」篩選裡隱藏的群組 */
+  hiddenGroups?: string[];
 }
 
 export const FONT_SIZES: { key: FontSize; label: string; scale: number }[] = [
