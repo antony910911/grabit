@@ -4,6 +4,7 @@ import type { Env, FileJob } from './env';
 import { requireAuth } from './auth';
 import { files } from './api/files';
 import { manage } from './api/manage';
+import { external } from './api/external';
 import { HttpError, need, type AppEnv } from './api/util';
 import { handleWebhook } from './webhook';
 import { handleQueue, retryPending } from './processor';
@@ -59,6 +60,9 @@ app.get('/auth/setup', async (c) => {
   });
 });
 app.all('/auth/*', (c) => c.json({ error: 'Not found' }, 404));
+
+// 對外唯讀 API：用每位成員自己的金鑰（不用 Cookie），給 Mothership 等工具查詢與開啟檔案
+app.route('/ext/v1', external);
 
 // 管理 API 與雲端空間授權都需要登入
 app.use('/api/*', requireAuth);
