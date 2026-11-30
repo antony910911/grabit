@@ -1,0 +1,215 @@
+// 對外唯讀 API（/ext/v1）：給 Mothership 等其他工具查詢與開啟檔案。
+// - 用每位成員自己產生的金鑰（Authorization: Bearer gbt_…）驗證，權限與這位成員在 GrabIt 裡相同。
+// - 只讀：不能搬移、改名、刪除，也看不到其他工具的資料；GrabIt 不會反過來呼叫對方。
+// - 開檔：先 POST /files/:id/access 重新檢查權限，拿到 5 分鐘有效的下載網址；下載時會再檢查一次金鑰與權限。
+import { Hono, type Context } from 'hono';
+import type { Env } from '../env';
+import { getFile, getSetting, setSetting, type FileRow } from '../db';
+import { canSeeGroup, fileScope, loadUser, type CurrentUser } from '../permissions';
+import { getStorage, providerFor } from '../storage';
+import { keywordCondition, type QueryParts } from '../search';
+import { randomToken, sha256Hex } from '../auth/session';
+import type { AppEnv } from './util';
+
+export const TOKEN_PREFIX = 'gbt_';
+/** 下載網址有效秒數 */
+export const ACCESS_TTL = 300;
+
+type ExtEnv = AppEnv & { Variables: AppEnv['Variables'] & { tokenId: string } };
+export const external = new Hono<ExtEnv>();
+
+const CORS = {
+  // 只用 Bearer 金鑰、不用 Cookie，所以允許任何來源呼叫不會讓別的網站借用登入狀態
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'Authorization, Content-Type',
+  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+  'Access-Control-Max-Age': '86400',
+};
+
+function fail(c: Context<ExtEnv>, status: 400 | 401 | 403 | 404 | 503, error: string, message: string) {
+  return c.json({ error, message }, status);
+}
+
+/** 產生一把新金鑰（只回傳這一次）；資料庫只存雜湊 */
+export async function createToken(env: Env, email: string, label: string): Promise<{ token: string; id: string }> {
+  const token = TOKEN_PREFIX + randomToken(32);
+  const id = await sha256Hex(token);
+  await env.DB.prepare('INSERT INTO api_tokens (id, email, label, hint) VALUES (?, ?, ?, ?)')
+    .bind(id, email.toLowerCase(), label.trim().slice(0, 60), token.slice(-4))
+    .run();
+  return { token, id };
+}
+
+/** 金鑰對應的成員；撤銷、成員被移除都回傳 null */
+async function tokenUser(env: Env, tokenId: string): Promise<CurrentUser | null> {
+  const row = await env.DB.prepare('SELECT email FROM api_tokens WHERE id = ? AND revoked_at IS NULL').bind(tokenId).first<{ email: string }>();
+  if (!row) return null;
+  return loadUser(env, row.email);
+}
+
+async function signingKey(env: Env): Promise<CryptoKey> {
+  let secret = await getSetting(env, 'external_signing_key');
+  if (!secret) {
+    secret = randomToken(32);
+    await setSetting(env, 'external_signing_key', secret);
+  }
+  return crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign', 'verify']);
+}
+
+function b64url(buf: ArrayBuffer): string {
+  let s = '';
+  for (const b of new Uint8Array(buf)) s += String.fromCharCode(b);
+  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function fromB64url(s: string): Uint8Array | null {
+  try {
+    const bin = atob(s.replace(/-/g, '+').replace(/_/g, '/'));
+    return Uint8Array.from(bin, (ch) => ch.charCodeAt(0));
+  } catch {
+    return null;
+  }
+}
+
+const accessPayload = (fileId: number, tokenId: string, exp: number, inline: boolean) => `${fileId}.${tokenId}.${exp}.${inline ? 1 : 0}`;
+
+export async function signAccess(env: Env, fileId: number, tokenId: string, exp: number, inline: boolean): Promise<string> {
+  const key = await signingKey(env);
+  return b64url(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(accessPayload(fileId, tokenId, exp, inline))));
+}
+
+export async function verifyAccess(env: Env, fileId: number, tokenId: string, exp: number, inline: boolean, sig: string): Promise<boolean> {
+  const raw = fromB64url(sig);
+  if (!raw) return false;
+  const key = await signingKey(env);
+  return crypto.subtle.verify('HMAC', key, raw, new TextEncoder().encode(accessPayload(fileId, tokenId, exp, inline)));
+}
+
+/** 這位成員看得到、而且已歸檔完成的檔案；其他情況一律當作不存在（不透露檔名） */
+async function visibleDone(env: Env, user: CurrentUser, id: number): Promise<FileRow | null> {
+  if (!Number.isInteger(id)) return null;
+  const file = await getFile(env, id);
+  if (!file || file.status !== 'done' || !canSeeGroup(user, file.group_id)) return null;
+  return file;
+}
+
+const SELECT = `SELECT f.id, COALESCE(f.stored_name, f.original_name) AS name, f.ext, f.mime_type, f.size, f.group_id AS source_id,
+  COALESCE(g.alias, g.name, f.group_id) AS source_name, f.folder_path, f.received_at, f.updated_at, f.version_label, f.ai_summary AS summary
+  FROM files f LEFT JOIN groups g ON g.id = f.group_id`;
+
+external.use('*', async (c, next) => {
+  if (c.req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
+  await next();
+  for (const [k, v] of Object.entries(CORS)) c.res.headers.set(k, v);
+});
+
+// 下載網址本身就帶簽章，不需要 Authorization（瀏覽器直接開啟）
+external.get('/dl/:id', async (c) => {
+  const id = Number(c.req.param('id'));
+  const tokenId = c.req.query('t') ?? '';
+  const exp = Number(c.req.query('x'));
+  const inline = c.req.query('i') === '1';
+  const sig = c.req.query('s') ?? '';
+  if (!Number.isInteger(id) || !/^[0-9a-f]{64}$/.test(tokenId) || !Number.isInteger(exp)) return fail(c, 400, 'bad_link', '下載網址不完整');
+  if (exp < Math.floor(Date.now() / 1000)) return fail(c, 403, 'link_expired', '下載網址已過期，請回到原本的工具重新開啟');
+  if (!(await verifyAccess(c.env, id, tokenId, exp, inline, sig))) return fail(c, 403, 'bad_link', '下載網址不正確');
+  const user = await tokenUser(c.env, tokenId);
+  if (!user) return fail(c, 403, 'revoked', '這把金鑰已撤銷或成員已被移除');
+  const file = await visibleDone(c.env, user, id);
+  if (!file) return fail(c, 404, 'not_found', '找不到檔案，或你沒有權限');
+  if (!file.drive_file_id) return fail(c, 404, 'not_found', '檔案尚未上傳');
+  const storage = await getStorage(c.env, file.storage_id);
+  if (!storage) return fail(c, 404, 'not_found', '找不到雲端空間');
+  const res = await providerFor(c.env, storage).download(file.drive_file_id);
+  const name = file.stored_name ?? file.original_name;
+  return new Response(res.body, {
+    headers: {
+      'Content-Type': file.mime_type ?? res.headers.get('Content-Type') ?? 'application/octet-stream',
+      'Content-Disposition': `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(name)}`,
+      'Cache-Control': 'private, no-store',
+      'X-Content-Type-Options': 'nosniff',
+    },
+  });
+});
+
+// 其他路徑都要金鑰
+external.use('*', async (c, next) => {
+  const auth = c.req.header('Authorization') ?? '';
+  const token = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
+  if (!token.startsWith(TOKEN_PREFIX) || token.length > 200) return fail(c, 401, 'invalid_token', '缺少或錯誤的 GrabIt 金鑰');
+  const tokenId = await sha256Hex(token);
+  const user = await tokenUser(c.env, tokenId);
+  if (!user) return fail(c, 401, 'invalid_token', '金鑰已撤銷、不存在，或成員已被移除');
+  await c.env.DB.prepare("UPDATE api_tokens SET last_used = datetime('now') WHERE id = ? AND (last_used IS NULL OR last_used < datetime('now', '-5 minutes'))")
+    .bind(tokenId)
+    .run();
+  c.set('user', user);
+  c.set('sessionId', null);
+  c.set('tokenId', tokenId);
+  await next();
+});
+
+external.get('/me', (c) => {
+  const u = c.get('user');
+  return c.json({ email: u.email, name: u.name, role: u.role });
+});
+
+/** 這位成員看得到的來源（LINE 群組） */
+external.get('/sources', async (c) => {
+  const user = c.get('user');
+  const all = user.role === 'admin' || user.allGroups;
+  const sql = `SELECT g.id, COALESCE(g.alias, g.name, g.id) AS name,
+      (SELECT COUNT(*) FROM files f WHERE f.group_id = g.id AND f.status = 'done') AS file_count
+    FROM groups g ${all ? '' : 'WHERE g.id IN (SELECT group_id FROM user_groups WHERE email = ?)'} ORDER BY name`;
+  const stmt = c.env.DB.prepare(sql);
+  const rows = (await (all ? stmt : stmt.bind(user.email)).all()).results;
+  return c.json({ sources: rows });
+});
+
+/** 查詢檔案：q 關鍵字、source 來源、limit（最多 100）、offset；最新的在前面 */
+external.get('/files', async (c) => {
+  const q = c.req.query();
+  const limit = Math.min(Math.max(Number(q.limit ?? 30) || 30, 1), 100);
+  const offset = Math.max(Number(q.offset ?? 0) || 0, 0);
+  const scope = fileScope(c.get('user'));
+  const parts: QueryParts = { where: ["f.status = 'done'", scope.sql], binds: [...scope.binds] };
+  if (q.q?.trim()) await keywordCondition(c.env, q.q.slice(0, 200), parts);
+  if (q.source) {
+    parts.where.push('f.group_id = ?');
+    parts.binds.push(q.source);
+  }
+  const rows = (
+    await c.env.DB.prepare(`${SELECT} WHERE ${parts.where.join(' AND ')} ORDER BY f.received_at DESC, f.id DESC LIMIT ? OFFSET ?`)
+      .bind(...parts.binds, limit + 1, offset)
+      .all()
+  ).results;
+  const more = rows.length > limit;
+  return c.json({ files: rows.slice(0, limit), next_offset: more ? offset + limit : null });
+});
+
+external.get('/files/:id', async (c) => {
+  const file = await visibleDone(c.env, c.get('user'), Number(c.req.param('id')));
+  if (!file) return fail(c, 404, 'not_found', '找不到檔案，或你沒有權限');
+  const row = await c.env.DB.prepare(`${SELECT} WHERE f.id = ?`).bind(file.id).first();
+  return c.json(row);
+});
+
+/** 重新檢查權限後，給一個 5 分鐘有效的下載網址（inline=true 時在瀏覽器裡預覽） */
+external.post('/files/:id/access', async (c) => {
+  const file = await visibleDone(c.env, c.get('user'), Number(c.req.param('id')));
+  if (!file) return fail(c, 404, 'not_found', '找不到檔案，或你沒有權限');
+  let inline = false;
+  try {
+    inline = !!((await c.req.json()) as { inline?: boolean } | null)?.inline;
+  } catch {
+    // 沒有內容就是下載
+  }
+  const exp = Math.floor(Date.now() / 1000) + ACCESS_TTL;
+  const tokenId = c.get('tokenId');
+  const sig = await signAccess(c.env, file.id, tokenId, exp, inline);
+  const url = new URL(`/ext/v1/dl/${file.id}`, c.req.url);
+  url.search = new URLSearchParams({ t: tokenId, x: String(exp), ...(inline ? { i: '1' } : {}), s: sig }).toString();
+  return c.json({ url: url.toString(), expires_at: new Date(exp * 1000).toISOString(), name: file.stored_name ?? file.original_name });
+});
+
+external.all('*', (c) => fail(c, 404, 'not_found', '沒有這個 API'));

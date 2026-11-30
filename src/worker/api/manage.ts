@@ -1,4 +1,5 @@
 // 總覽、規則、規則建議、專案、標籤、群組、雲端空間、成員、設定、紀錄、AI 查詢
+import { createToken } from './external';
 import { Hono } from 'hono';
 import { getGroup, getSetting, listRules, log, setSetting, deleteSetting } from '../db';
 import { canSeeGroup, fileScope, hiddenGroupScope, type Role } from '../permissions';
@@ -146,6 +147,36 @@ manage.post('/me/logout-all', async (c) => {
   const n = await revokeAllSessions(c.env, u.email);
   await log(c.env, 'info', 'login', `${u.email} 登出所有裝置（${n} 個登入）`);
   return c.json({ revoked: n });
+});
+
+/** 我的外部連線金鑰（給 Mothership 等工具唯讀查詢檔案）；金鑰本身只在產生時顯示一次 */
+manage.get('/me/tokens', async (c) => {
+  const u = c.get('user');
+  const r = await c.env.DB.prepare('SELECT id, label, hint, created_at, last_used FROM api_tokens WHERE email = ? AND revoked_at IS NULL ORDER BY created_at DESC')
+    .bind(u.email)
+    .all<{ id: string; label: string; hint: string; created_at: string; last_used: string | null }>();
+  return c.json({ items: r.results.map((t) => ({ ...t, id: t.id.slice(0, 16) })) });
+});
+
+manage.post('/me/tokens', async (c) => {
+  const u = c.get('user');
+  const body = await readJson<{ label?: string }>(c);
+  const n = await c.env.DB.prepare('SELECT COUNT(*) AS n FROM api_tokens WHERE email = ? AND revoked_at IS NULL').bind(u.email).first<{ n: number }>();
+  if ((n?.n ?? 0) >= 10) throw bad('金鑰最多 10 把，請先撤銷用不到的');
+  const { token } = await createToken(c.env, u.email, body.label?.trim() || '外部連線');
+  await log(c.env, 'info', 'login', `${u.email} 產生外部連線金鑰「${body.label?.trim() || '外部連線'}」`);
+  return c.json({ token });
+});
+
+manage.delete('/me/tokens/:id', async (c) => {
+  const u = c.get('user');
+  const prefix = c.req.param('id');
+  if (!/^[0-9a-f]{16}$/.test(prefix)) throw bad('金鑰 ID 不正確');
+  const r = await c.env.DB.prepare("UPDATE api_tokens SET revoked_at = datetime('now') WHERE email = ? AND revoked_at IS NULL AND substr(id, 1, 16) = ?")
+    .bind(u.email, prefix)
+    .run();
+  if (r.meta.changes) await log(c.env, 'info', 'login', `${u.email} 撤銷外部連線金鑰`);
+  return c.json({ revoked: r.meta.changes ?? 0 });
 });
 
 /** 登出其他裝置（保留目前這台） */

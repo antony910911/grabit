@@ -155,6 +155,8 @@ export function Account({ me, onPrefs }: { me: Me | null; onPrefs: (p: ThemePref
           </section>
         )}
 
+        {!me?.demo && <ApiTokens />}
+
         <section className="card card-pad">
           <h2>你可以做的事</h2>
           <p className="muted small" style={{ margin: '4px 0 12px' }}>
@@ -164,5 +166,88 @@ export function Account({ me, onPrefs }: { me: Me | null; onPrefs: (p: ThemePref
         </section>
       </div>
     </>
+  );
+}
+
+interface TokenItem {
+  id: string;
+  label: string;
+  hint: string;
+  created_at: string;
+  last_used: string | null;
+}
+
+/** 外部連線金鑰：讓 Mothership 等工具用你的權限唯讀查詢、開啟檔案 */
+function ApiTokens() {
+  const toast = useToast();
+  const [items, setItems] = useState<TokenItem[] | null>(null);
+  const [fresh, setFresh] = useState('');
+  const load = () =>
+    api<{ items: TokenItem[] }>('/me/tokens')
+      .then((r) => setItems(r.items))
+      .catch(() => setItems([]));
+  useEffect(() => {
+    void load();
+  }, []);
+  const create = async () => {
+    try {
+      const r = await api<{ token: string }>('/me/tokens', { method: 'POST', json: { label: 'Mothership' } });
+      setFresh(r.token);
+      void load();
+    } catch (e) {
+      toast((e as Error).message, 'error');
+    }
+  };
+  const revoke = async (id: string) => {
+    await api(`/me/tokens/${id}`, { method: 'DELETE' });
+    toast('已撤銷，用這把金鑰的工具會立刻失去存取');
+    void load();
+  };
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(fresh);
+      toast('已複製，到 Mothership 的「設定 → 連接 → Grabit」貼上');
+    } catch {
+      toast('無法自動複製，請手動選取後複製', 'error');
+    }
+  };
+  return (
+    <section className="card card-pad">
+      <h2>外部連線金鑰（Mothership）</h2>
+      <p className="muted small" style={{ margin: '4px 0 12px' }}>
+        讓 Mothership 用<b>你的權限</b>查詢、開啟 GrabIt 的檔案（只能看，不能搬移或刪除）。你看不到的群組，透過金鑰也看不到。
+      </p>
+      {fresh && (
+        <div className="notice info" style={{ marginBottom: 12, flexDirection: 'column', alignItems: 'stretch' }}>
+          <p className="small" style={{ margin: '0 0 8px' }}>
+            這是你的新金鑰，<b>只會顯示這一次</b>。複製後到 Mothership 的「設定 → 連接 → Grabit」貼上。
+          </p>
+          <div className="row">
+            <input className="mono" readOnly value={fresh} onFocus={(e) => e.target.select()} style={{ flex: 1, minWidth: 0 }} />
+            <button className="btn primary" onClick={copy}>
+              複製
+            </button>
+          </div>
+        </div>
+      )}
+      {items && items.length > 0 && (
+        <ul className="plain-list" style={{ margin: '0 0 12px', padding: 0, listStyle: 'none' }}>
+          {items.map((t) => (
+            <li key={t.id} className="row" style={{ justifyContent: 'space-between', padding: '6px 0' }}>
+              <span className="small">
+                {t.label}（…{t.hint}）・建立於 {t.created_at.slice(0, 10)}
+                {t.last_used ? `・最近使用 ${t.last_used.slice(0, 16)}` : '・還沒用過'}
+              </span>
+              <button className="btn danger sm" onClick={() => revoke(t.id)}>
+                撤銷
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <button className="btn" onClick={create}>
+        產生新金鑰
+      </button>
+    </section>
   );
 }
