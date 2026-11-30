@@ -51,6 +51,8 @@ export interface Me {
   fullText: boolean;
   semantic: boolean;
   demo: boolean;
+  /** 「檔案」頁上排要顯示的狀態分頁 */
+  fileTabs?: string[];
 }
 
 export interface Tag {

@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { api, type FileItem, type Project, type Sources, type Stats, type Uploader } from '../api';
-import { Empty, ErrorBox, FileIcon, FolderInput, Icon, Loading, ProjectBadge, Sheet, SourceIcon, StatusBadge, Switch, TagChip } from '../components';
+import { api, type FileItem, type Sources, type Stats, type Uploader } from '../api';
+import { Empty, ErrorBox, FileIcon, FolderInput, Icon, Loading, Sheet, SourceIcon, StatusBadge, Switch, TagChip } from '../components';
 import { FileSheet, useAfterMove } from '../FileSheet';
 import { ask, canEdit, currentUrl, formatTime, replaceUrl, useLoad, useMe, useToast } from '../lib';
 
-const TABS = [
+/** 上排的狀態分頁；實際顯示哪些由管理員在「設定 → 一般」決定（預設：全部、AI 待確認、失敗、重複） */
+export const TABS = [
   { key: 'all', label: '全部' },
   { key: 'unsorted', label: '待分類', count: 'unsorted' },
   { key: 'sorted', label: '已歸檔' },
@@ -31,7 +32,6 @@ const TYPES: [string, string][] = [
 interface Filters {
   status: string;
   group: string;
-  project: string;
   tag: string;
   year: string;
   type: string;
@@ -39,14 +39,13 @@ interface Filters {
   latest: boolean;
 }
 
-const EMPTY: Filters = { status: 'all', group: '', project: '', tag: '', year: '', type: '', uploader: '', latest: false };
+const EMPTY: Filters = { status: 'all', group: '', tag: '', year: '', type: '', uploader: '', latest: false };
 
 function readQuery(): Filters & { open: number | null } {
   const p = currentUrl().searchParams;
   return {
     status: p.get('status') ?? 'all',
     group: p.get('group') ?? '',
-    project: p.get('project') ?? '',
     tag: p.get('tag') ?? '',
     year: p.get('year') ?? '',
     type: p.get('type') ?? '',
@@ -175,14 +174,14 @@ export function SourcePanel({
     </button>
   );
   // 各個篩選條件可以疊加，從上方的標記單獨清除
-  const none = !filters.group && !filters.project && !filters.tag && !filters.year && !filters.uploader;
+  const none = !filters.group && !filters.tag && !filters.year && !filters.uploader;
   const ups = uploaders?.items ?? [];
   const names = new Map<string, number>();
   for (const u of ups) names.set(u.name, (names.get(u.name) ?? 0) + 1);
   const tags = sources.tags.filter((t) => (t.count ?? 0) > 0);
   return (
     <>
-      {item(none, () => set({ group: '', project: '', tag: '', year: '', uploader: '' }), <strong>全部檔案</strong>, total)}
+      {item(none, () => set({ group: '', tag: '', year: '', uploader: '' }), <strong>全部檔案</strong>, total)}
       <FilterSection
         id="groups"
         title="群組"
@@ -233,15 +232,6 @@ export function SourcePanel({
             ? item(filters.uploader === 'unknown', () => set({ uploader: filters.uploader === 'unknown' ? '' : 'unknown' }), <span className="muted">未知上傳者</span>, uploaders!.unknown)
             : undefined
         }
-      />
-      <FilterSection
-        id="projects"
-        title="專案"
-        items={sources.projects}
-        keyOf={(p) => `p${p.id}`}
-        isActive={(p) => filters.project === String(p.id)}
-        text={(p) => p.name}
-        render={(p) => item(filters.project === String(p.id), () => set({ project: filters.project === String(p.id) ? '' : String(p.id) }), <ProjectBadge name={p.name} color={p.color} />, p.count)}
       />
       <FilterSection
         id="tags"
@@ -301,10 +291,9 @@ export function FileRow({ f, selecting, selected, onToggle, onOpen, draggable }:
           <SourceIcon type={f.source} /> {f.group_name}
           {f.uploader_name ? ` · ${f.uploader_name}` : ''} · {f.status === 'failed' ? f.error : f.folder_path ?? '等待處理'} · {formatTime(f.received_at)}
         </div>
-        {(f.project_name || f.tags.length > 0 || f.version_label) && (
+        {(f.tags.length > 0 || f.version_label) && (
           <div className="sub">
             {f.version_label && <span className="version-pill">{f.version_label}{f.version_count > 1 ? ` · 共 ${f.version_count} 版` : ''}</span>}
-            {f.project_name && <ProjectBadge name={f.project_name} color={f.project_color} />}
             {f.tags.slice(0, 4).map((t) => (
               <TagChip key={t.id} tag={t} />
             ))}
@@ -346,6 +335,9 @@ export function Files() {
   const folders = useLoad(() => api<{ items: { path: string }[] }>('/folders'), [tick]);
   const folderList = [...new Set(folders.data?.items.map((f) => f.path) ?? [])];
   const set = (f: Partial<Filters>) => setFilters((cur) => ({ ...cur, ...f }));
+  // 管理員挑選的分頁；從總覽等地方連進來的狀態（例如待分類）就算沒有被挑選，也暫時顯示出來
+  const shownKeys = me?.fileTabs ?? ['all', 'ai_review', 'failed', 'duplicate'];
+  const visibleTabs = TABS.filter((t) => shownKeys.includes(t.key) || t.key === filters.status);
 
   // 從別的地方連進來（例如檔案資訊的「看這個人的所有檔案」）時，套用網址上的篩選
   useEffect(() => {
@@ -380,7 +372,7 @@ export function Files() {
     setLoading(true);
     try {
       const p = new URLSearchParams({ status: filters.status, q: query, offset: String(offset), limit: '50' });
-      for (const k of ['group', 'project', 'tag', 'year', 'type', 'uploader'] as const) if (filters[k]) p.set(k, filters[k]);
+      for (const k of ['group', 'tag', 'year', 'type', 'uploader'] as const) if (filters[k]) p.set(k, filters[k]);
       if (filters.latest) p.set('latest', '1');
       const r = await api<{ items: FileItem[]; hasMore: boolean }>(`/files?${p}`);
       setItems((prev) => (offset ? [...prev, ...r.items] : r.items));
@@ -445,8 +437,6 @@ export function Files() {
   const activeChips: { label: string; clear: () => void }[] = [];
   const g = sources.data?.groups.find((x) => x.id === filters.group);
   if (g) activeChips.push({ label: g.name, clear: () => set({ group: '' }) });
-  const p = sources.data?.projects.find((x) => String(x.id) === filters.project);
-  if (p) activeChips.push({ label: `專案：${p.name}`, clear: () => set({ project: '' }) });
   const t = sources.data?.tags.find((x) => String(x.id) === filters.tag);
   if (t) activeChips.push({ label: `#${t.name}`, clear: () => set({ tag: '' }) });
   if (filters.year) activeChips.push({ label: `${filters.year} 年`, clear: () => set({ year: '' }) });
@@ -508,7 +498,7 @@ export function Files() {
         </aside>
         <div>
           <div className="tabs" role="tablist">
-            {TABS.map((tab) => {
+            {visibleTabs.map((tab) => {
               const n = 'count' in tab && stats.data ? (stats.data[tab.count] as number) : 0;
               return (
                 <button key={tab.key} role="tab" aria-selected={filters.status === tab.key} className={`tab ${filters.status === tab.key ? 'active' : ''}`} onClick={() => set({ status: tab.key })}>
@@ -568,7 +558,7 @@ export function Files() {
                   {filters.uploader === 'unknown'
                     ? `${uploaders.data?.unknown ?? 0} 份檔案 · 舊的檔案或來源沒有提供身分，不會依名稱合併`
                     : up
-                      ? `${up.count} 份檔案 · 跨 ${up.groups} 個群組${up.projects ? `、${up.projects} 個專案` : ''} · ${SOURCE_LABEL[up.source] ?? up.source}${up.alias && up.display_name ? ` · 原名「${up.display_name}」` : ''}`
+                      ? `${up.count} 份檔案 · 跨 ${up.groups} 個群組 · ${SOURCE_LABEL[up.source] ?? up.source}${up.alias && up.display_name ? ` · 原名「${up.display_name}」` : ''}`
                       : ''}
                 </p>
               </div>
@@ -601,7 +591,7 @@ export function Files() {
                 移動到…
               </button>
               <button className="btn sm" disabled={!selected.size} onClick={() => setBulkLabel(true)}>
-                專案／標籤…
+                加標籤…
               </button>
               <button className="btn sm" disabled={!selected.size} onClick={batchDelete}>
                 刪除
@@ -688,7 +678,6 @@ export function BatchMove({ ids, folders, onClose, onDone }: { ids: number[]; fo
   const toast = useToast();
   const [folder, setFolder] = useState('');
   const [busy, setBusy] = useState(false);
-  const projects = useLoad(() => api<{ items: Project[] }>('/projects'), []);
   const go = async () => {
     setBusy(true);
     try {
@@ -720,16 +709,13 @@ export function BatchMove({ ids, folders, onClose, onDone }: { ids: number[]; fo
         <FolderInput value={folder} onChange={setFolder} folders={folders} autoFocus />
         <small>只會移動已歸檔的檔案。手動移動過的檔案，之後重新套用規則時不會被搬走。</small>
       </label>
-      {projects.data && projects.data.items.length > 0 && <p className="muted small">要設定專案或標籤，請打開個別檔案。</p>}
     </Sheet>
   );
 }
 
-/** 多選後一次設定專案或加標籤 */
+/** 多選後一次加標籤 */
 export function BulkLabel({ ids, onClose, onDone }: { ids: number[]; onClose: () => void; onDone: (msg: string) => void }) {
   const toast = useToast();
-  const projects = useLoad(() => api<{ items: Project[] }>('/projects'), []);
-  const [project, setProject] = useState<string>('keep');
   const [tags, setTags] = useState('');
   const [busy, setBusy] = useState(false);
   const addTags = tags
@@ -740,7 +726,6 @@ export function BulkLabel({ ids, onClose, onDone }: { ids: number[]; onClose: ()
     setBusy(true);
     try {
       const body: Record<string, unknown> = { ids };
-      if (project !== 'keep') body.projectId = project === 'none' ? null : Number(project);
       if (addTags.length) body.addTags = addTags;
       const r = await api<{ updated: number }>('/files/bulk', { method: 'POST', json: body });
       onDone(`已更新 ${r.updated} 個檔案`);
@@ -751,31 +736,19 @@ export function BulkLabel({ ids, onClose, onDone }: { ids: number[]; onClose: ()
   };
   return (
     <Sheet
-      title={`設定 ${ids.length} 個檔案的專案與標籤`}
+      title={`替 ${ids.length} 個檔案加標籤`}
       onClose={onClose}
       actions={
         <>
           <button className="btn" onClick={onClose}>
             取消
           </button>
-          <button className="btn primary" disabled={busy || (project === 'keep' && !addTags.length)} onClick={go}>
+          <button className="btn primary" disabled={busy || !addTags.length} onClick={go}>
             套用
           </button>
         </>
       }
     >
-      <label className="field">
-        <span>專案</span>
-        <select className="select" value={project} onChange={(e) => setProject(e.target.value)}>
-          <option value="keep">不變</option>
-          <option value="none">移出專案</option>
-          {projects.data?.items.map((p) => (
-            <option key={p.id} value={p.id}>
-              加入「{p.name}」
-            </option>
-          ))}
-        </select>
-      </label>
       <label className="field">
         <span>加上標籤</span>
         <input className="input" value={tags} onChange={(e) => setTags(e.target.value)} placeholder="例：期末報告, FY115" />

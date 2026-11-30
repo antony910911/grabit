@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react';
-import { api, type FileDetail, type Project, type Suggestion } from './api';
-import { ErrorBox, FileIcon, FolderInput, Icon, Loading, ProjectBadge, Sheet, SourceIcon, StatusBadge, TagChip } from './components';
+import { useEffect, useState, type ReactNode } from 'react';
+import { api, type FileDetail, type Suggestion } from './api';
+import { ErrorBox, FileIcon, FolderInput, Icon, Loading, Sheet, SourceIcon, StatusBadge, TagChip } from './components';
 import { ask, canEdit, formatBytes, formatTime, lineDiff, navigate, useLoad, useMe, useToast } from './lib';
-import { AiPanel } from './AiPanel';
+import { AiPanel, aiNeedsReview } from './AiPanel';
 
 const HOW: Record<string, string> = { rule: '檔名規則', ai: 'AI 判讀內容', group: '群組預設資料夾', manual: '手動調整', none: '沒有符合的規則' };
 
@@ -36,7 +36,6 @@ export function FileSheet({ id, folders, onClose, onChanged }: { id: number; fol
   const afterMove = useAfterMove();
   const [current, setCurrent] = useState(id);
   const { data: f, error, loading, reload } = useLoad(() => api<FileDetail>(`/files/${current}`), [current]);
-  const projects = useLoad(() => api<{ items: Project[] }>('/projects'), []);
   const [mode, setMode] = useState<'view' | 'move' | 'compare'>('view');
   const [folder, setFolder] = useState('');
   const [name, setName] = useState('');
@@ -81,12 +80,6 @@ export function FileSheet({ id, folders, onClose, onChanged }: { id: number; fol
       refresh();
     });
 
-  const setProject = (projectId: number | null) =>
-    run(async () => {
-      await api(`/files/${current}`, { method: 'PATCH', json: { projectId } });
-      refresh();
-    });
-
   const action = (path: string, msg: string, close = false) =>
     run(async () => {
       const r = await api<{ batchId?: string }>(path, { method: 'POST', json: {} });
@@ -109,7 +102,7 @@ export function FileSheet({ id, folders, onClose, onChanged }: { id: number; fol
   const preview = f && !f.drive_link && f.status !== 'pending' ? `/api/files/${f.id}/download?inline=1` : null;
 
   return (
-    <Sheet title={title} onClose={onClose}>
+    <Sheet title={title} onClose={onClose} wide>
       {loading && !f && <Loading />}
       {error && <ErrorBox message={error} />}
       {f && mode === 'view' && (
@@ -121,7 +114,6 @@ export function FileSheet({ id, folders, onClose, onChanged }: { id: number; fol
               <div className="row" style={{ gap: 6, marginTop: 4 }}>
                 <StatusBadge file={f} />
                 {f.version_label && <span className="version-pill">{f.version_label}</span>}
-                {f.project_name && <ProjectBadge name={f.project_name} color={f.project_color} />}
               </div>
             </div>
           </div>
@@ -175,20 +167,6 @@ export function FileSheet({ id, folders, onClose, onChanged }: { id: number; fol
               )}
             </div>
           )}
-
-          <AiPanel
-            f={f}
-            editable={editable}
-            busy={busy}
-            folders={folders}
-            projects={projects.data?.items ?? []}
-            run={run}
-            onDone={(msg, r) => {
-              if (r.batchId) afterMove(msg, r, refresh);
-              else toast(msg);
-              refresh();
-            }}
-          />
 
           <dl className="kv">
             <dt>位置</dt>
@@ -244,7 +222,7 @@ export function FileSheet({ id, folders, onClose, onChanged }: { id: number; fol
             )}
           </dl>
 
-          <div className="section-title">標籤與專案</div>
+          <div className="section-title">標籤</div>
           <div className="tags" style={{ marginBottom: 8 }}>
             {f.tags.length ? f.tags.map((t) => <TagChip key={t.id} tag={t} onRemove={editable ? () => setTags(f.tags.filter((x) => x.id !== t.id).map((x) => x.name)) : undefined} />) : <span className="muted small">沒有標籤</span>}
           </div>
@@ -262,52 +240,7 @@ export function FileSheet({ id, folders, onClose, onChanged }: { id: number; fol
                   }
                 }}
               />
-              <select className="select" style={{ width: 'auto' }} value={f.project_id ?? ''} onChange={(e) => setProject(e.target.value ? Number(e.target.value) : null)} aria-label="專案">
-                <option value="">不屬於專案</option>
-                {projects.data?.items.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
             </div>
-          )}
-
-          {f.versions.length > 1 && (
-            <>
-              <div className="section-title">版本（{f.versions.length}）</div>
-              <ul className="list card">
-                {f.versions.map((v, i) => (
-                  <li key={v.id} className="row" style={{ padding: '8px 12px', flexWrap: 'nowrap' }}>
-                    <span className="version-pill">{v.version_label ?? (i === 0 ? '最新' : '版本')}</span>
-                    <button className="cite" style={{ background: 'none', color: v.id === f.id ? 'var(--text)' : 'var(--accent)' }} onClick={() => setCurrent(v.id)}>
-                      {v.name}
-                    </button>
-                    <span className="muted small grow" style={{ textAlign: 'right' }}>
-                      {formatTime(v.received_at)}
-                    </span>
-                    {v.id !== f.id && (
-                      <button
-                        className="btn sm"
-                        onClick={() => {
-                          setCompareWith(v.id);
-                          setMode('compare');
-                        }}
-                      >
-                        比對
-                      </button>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            </>
-          )}
-
-          {f.content_excerpt && (
-            <>
-              <div className="section-title">內容摘錄</div>
-              <div className="excerpt">{f.content_excerpt}</div>
-            </>
           )}
 
           <div className="sheet-actions">
@@ -333,6 +266,69 @@ export function FileSheet({ id, folders, onClose, onChanged }: { id: number; fol
               </button>
             )}
           </div>
+
+          <FileDetails
+            tabs={[
+              ...(f.ai_status || f.ai_summary || f.ai_suggestion || editable
+                ? [
+                    {
+                      key: 'ai',
+                      label: 'AI 判讀',
+                      hint: aiNeedsReview(f) ? '有建議待確認' : undefined,
+                      body: (
+                        <AiPanel
+                          f={f}
+                          editable={editable}
+                          busy={busy}
+                          folders={folders}
+                          run={run}
+                          onDone={(msg, r) => {
+                            if (r.batchId) afterMove(msg, r, refresh);
+                            else toast(msg);
+                            refresh();
+                          }}
+                        />
+                      ),
+                    },
+                  ]
+                : []),
+              ...(f.versions.length > 1
+                ? [
+                    {
+                      key: 'versions',
+                      label: `版本（${f.versions.length}）`,
+                      body: (
+                        <ul className="list card">
+                          {f.versions.map((v, i) => (
+                            <li key={v.id} className="row" style={{ padding: '8px 12px', flexWrap: 'nowrap' }}>
+                              <span className="version-pill">{v.version_label ?? (i === 0 ? '最新' : '版本')}</span>
+                              <button className="cite" style={{ background: 'none', color: v.id === f.id ? 'var(--text)' : 'var(--accent)' }} onClick={() => setCurrent(v.id)}>
+                                {v.name}
+                              </button>
+                              <span className="muted small grow" style={{ textAlign: 'right' }}>
+                                {formatTime(v.received_at)}
+                              </span>
+                              {v.id !== f.id && (
+                                <button
+                                  className="btn sm"
+                                  onClick={() => {
+                                    setCompareWith(v.id);
+                                    setMode('compare');
+                                  }}
+                                >
+                                  比對
+                                </button>
+                              )}
+                            </li>
+                          ))}
+                        </ul>
+                      ),
+                    },
+                  ]
+                : []),
+              ...(f.content_excerpt ? [{ key: 'excerpt', label: '內容摘錄', body: <div className="excerpt">{f.content_excerpt}</div> }] : []),
+            ]}
+          />
         </>
       )}
       {f && mode === 'move' && (
@@ -358,6 +354,48 @@ export function FileSheet({ id, folders, onClose, onChanged }: { id: number; fol
       )}
       {f && mode === 'compare' && compareWith && <Compare a={compareWith} b={f.id} onBack={() => setMode('view')} />}
     </Sheet>
+  );
+}
+
+interface DetailTab {
+  key: string;
+  label: string;
+  hint?: string;
+  body: ReactNode;
+}
+
+/** 檔案資訊最下方：AI 判讀、版本、內容摘錄合併成分頁，平常收合，要看再打開 */
+function FileDetails({ tabs }: { tabs: DetailTab[] }) {
+  const [open, setOpen] = useState(false);
+  const [tab, setTab] = useState<string | null>(null);
+  if (!tabs.length) return null;
+  const current = tabs.find((t) => t.key === tab) ?? tabs[0]!;
+  const hint = tabs.find((t) => t.hint)?.hint;
+  return (
+    <div className={`file-details ${open ? 'open' : ''}`}>
+      <button className="file-details-head" onClick={() => setOpen(!open)} aria-expanded={open}>
+        <span className="grow">{tabs.map((t) => t.label.replace(/（.*）/, '')).join('・')}</span>
+        {hint && !open && <span className="badge warn">{hint}</span>}
+        <Icon name={open ? 'up' : 'down'} />
+      </button>
+      {open && (
+        <>
+          {tabs.length > 1 && (
+            <div className="file-details-tabs" role="tablist">
+              {tabs.map((t) => (
+                <button key={t.key} role="tab" aria-selected={t.key === current.key} className={t.key === current.key ? 'on' : ''} onClick={() => setTab(t.key)}>
+                  {t.label}
+                  {t.hint && <span className="dot" aria-label={t.hint} />}
+                </button>
+              ))}
+            </div>
+          )}
+          <div className="file-details-body" role="tabpanel">
+            {current.body}
+          </div>
+        </>
+      )}
+    </div>
   );
 }
 

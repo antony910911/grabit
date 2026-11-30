@@ -43,7 +43,7 @@ export function Icon({ name }: { name: keyof typeof paths | string }) {
   );
 }
 
-export function Sheet({ title, onClose, children, actions }: { title: string; onClose: () => void; children: ReactNode; actions?: ReactNode }) {
+export function Sheet({ title, onClose, children, actions, wide }: { title: string; onClose: () => void; children: ReactNode; actions?: ReactNode; wide?: boolean }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
     window.addEventListener('keydown', onKey);
@@ -56,7 +56,7 @@ export function Sheet({ title, onClose, children, actions }: { title: string; on
   }, [onClose]);
   return (
     <div className="overlay" onClick={onClose}>
-      <div className="sheet" role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
+      <div className={`sheet${wide ? ' wide' : ''}`} role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
         <div className="grab" />
         <div className="sheet-head">
           <h2>{title}</h2>
@@ -149,15 +149,6 @@ export function TagChip({ tag, onRemove }: { tag: { name: string; color?: string
           ×
         </button>
       )}
-    </span>
-  );
-}
-
-export function ProjectBadge({ name, color }: { name: string; color?: string | null }) {
-  return (
-    <span className="project">
-      <i style={{ background: color ?? 'var(--accent)' }} />
-      {name}
     </span>
   );
 }

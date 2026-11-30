@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { api, type AiSuggestion, type FileDetail, type Project } from './api';
+import { api, type AiSuggestion, type FileDetail } from './api';
 import { FolderInput, Icon } from './components';
 import { formatTime } from './lib';
 
@@ -21,13 +21,18 @@ function statusText(f: FileDetail): { text: string; tone: 'muted' | 'warn' | 'da
   }
 }
 
-/** 檔案資訊裡的 AI 判讀結果：建議檔名、專案、資料夾、標籤、摘要；可以採用、編輯、略過、重新分析 */
+/** 檔案資訊裡的 AI 判讀結果：建議檔名、資料夾、標籤、摘要；可以採用、編輯、略過、重新分析 */
+/** 有 AI 建議還沒處理（要讓人確認）的時候，收合的詳細資料標題上會提示 */
+export function aiNeedsReview(f: FileDetail): boolean {
+  const s = f.ai_suggestion;
+  return !!s && !s.dismissed && ((!!s.folder && !s.applied?.folder && s.folder !== f.folder_path) || (!!s.suggestedName && !s.applied?.name && s.suggestedName !== f.stored_name));
+}
+
 export function AiPanel({
   f,
   editable,
   busy,
   folders,
-  projects,
   run,
   onDone,
 }: {
@@ -35,7 +40,6 @@ export function AiPanel({
   editable: boolean;
   busy: boolean;
   folders: string[];
-  projects: Project[];
   run: (fn: () => Promise<void>) => Promise<void>;
   onDone: (msg: string, r: { batchId?: string | null }) => void;
 }) {
@@ -43,29 +47,25 @@ export function AiPanel({
   const [editing, setEditing] = useState(false);
   const [folder, setFolder] = useState('');
   const [name, setName] = useState('');
-  const [project, setProject] = useState('');
   const [useName, setUseName] = useState(false);
   useEffect(() => {
     setFolder(s?.folder ?? '');
     setName(s?.suggestedName ?? '');
-    setProject(s?.project ?? '');
     setUseName(false);
     setEditing(false);
-  }, [f.id, f.ai_at, s?.folder, s?.suggestedName, s?.project]);
+  }, [f.id, f.ai_at, s?.folder, s?.suggestedName]);
 
   const status = statusText(f);
   if (!status && !f.ai_summary && !s && !editable) return null;
 
   const folderPending = !!s?.folder && !s.applied?.folder && s.folder !== f.folder_path;
-  const projectPending = !!s?.project && !f.project_name;
   const namePending = !!s?.suggestedName && !s.applied?.name && s.suggestedName !== f.stored_name;
-  const canAccept = editable && !!s && !s.dismissed && (folderPending || projectPending || namePending || editing);
+  const canAccept = editable && !!s && !s.dismissed && (folderPending || namePending || editing);
 
   const accept = () =>
     run(async () => {
       const body: Record<string, unknown> = {};
       if (editing ? folder.trim() && folder.trim() !== f.folder_path : folderPending) body.folder = editing ? folder.trim() : s!.folder;
-      if (editing ? project && project !== f.project_name : projectPending) body.project = editing ? project : s!.project;
       if (useName && (editing ? name.trim() : s!.suggestedName)) body.name = editing ? name.trim() : s!.suggestedName;
       if (!Object.keys(body).length) throw new Error('沒有要套用的變更');
       const r = await api<{ batchId?: string; folderPath: string; storedName: string }>(`/files/${f.id}/accept-ai`, { method: 'POST', json: body });
@@ -84,16 +84,12 @@ export function AiPanel({
 
   return (
     <div className="ai-box">
-      <div className="head">
-        <Icon name="ai" />
-        AI 判讀
-        {f.ai_status === 'done' && s?.provider && (
-          <span className="ai-meta">
-            {PROVIDER[s.provider] ?? s.provider}
-            {s.at ? ` · ${formatTime(s.at)}` : ''}
-          </span>
-        )}
-      </div>
+      {f.ai_status === 'done' && s?.provider && (
+        <div className="ai-meta">
+          由 {PROVIDER[s.provider] ?? s.provider} 分析
+          {s.at ? ` · ${formatTime(s.at)}` : ''}
+        </div>
+      )}
       {status && <div className={`small ai-status ${status.tone}`}>{status.text}</div>}
       {f.ai_summary && <p className="ai-summary">{f.ai_summary}</p>}
 
@@ -115,26 +111,6 @@ export function AiPanel({
                     </label>
                   )
                 )}
-              </dd>
-            </>
-          )}
-          {(s.project || editing) && (
-            <>
-              <dt>建議專案</dt>
-              <dd>
-                {editing ? (
-                  <select className="select" value={project} onChange={(e) => setProject(e.target.value)} aria-label="建議專案">
-                    <option value="">不指定</option>
-                    {projects.map((p) => (
-                      <option key={p.id} value={p.name}>
-                        {p.name}
-                      </option>
-                    ))}
-                  </select>
-                ) : (
-                  <span className="ai-value">{s.project}</span>
-                )}
-                {s.applied?.project && <span className="badge ok">已套用</span>}
               </dd>
             </>
           )}

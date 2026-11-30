@@ -15,6 +15,7 @@ import { consolidate, filesOutsideRoot, syncDriveSharing } from '../storage/shar
 import { revokeAllSessions } from '../auth/session';
 import { loginConfigured, LOGIN_CALLBACK_PATH } from '../auth/google';
 import { bad, intParam, need, notFound, readJson, type AppEnv, type Ctx } from './util';
+import type { Env } from '../env';
 
 export const manage = new Hono<AppEnv>();
 
@@ -53,6 +54,24 @@ manage.put('/me/prefs', async (c) => {
   return c.json(next);
 });
 
+/** 「檔案」頁上排可以放的狀態分頁；管理員在系統設定裡挑，「全部」一定在第一個 */
+const FILE_TABS = ['all', 'unsorted', 'sorted', 'ai_review', 'ai', 'pending', 'failed', 'duplicate', 'skipped'] as const;
+const DEFAULT_FILE_TABS = ['all', 'ai_review', 'failed', 'duplicate'];
+
+function cleanFileTabs(v: unknown): string[] | null {
+  if (!Array.isArray(v)) return null;
+  const picked = FILE_TABS.filter((k) => k !== 'all' && v.includes(k));
+  return ['all', ...picked];
+}
+
+async function fileTabs(env: Env): Promise<string[]> {
+  try {
+    return cleanFileTabs(JSON.parse((await getSetting(env, 'file_tabs')) ?? 'null')) ?? DEFAULT_FILE_TABS;
+  } catch {
+    return DEFAULT_FILE_TABS;
+  }
+}
+
 manage.get('/me', async (c) => {
   const u = c.get('user');
   return c.json({
@@ -65,6 +84,7 @@ manage.get('/me', async (c) => {
     fullText: await hasFts(c.env),
     semantic: !!(c.env.AI && c.env.VECTORIZE),
     demo: !!c.env.DEMO_AI,
+    fileTabs: await fileTabs(c.env),
   });
 });
 
@@ -760,6 +780,7 @@ manage.get('/settings', async (c) => {
     })(),
     fullText: await hasFts(c.env),
     semantic: !!(c.env.AI && c.env.VECTORIZE),
+    fileTabs: await fileTabs(c.env),
     outgoingWebhook: (await getSetting(c.env, 'webhook_url')) ?? '',
     outgoingWebhookSecretSet: !!(await getSetting(c.env, 'webhook_secret')),
     emailAllowedSenders: (await getSetting(c.env, 'email_allowed_senders')) ?? '',
@@ -828,8 +849,13 @@ async function saveAiSettings(c: Ctx, b: AiSettingsPatch): Promise<void> {
 
 manage.put('/settings', async (c) => {
   const me = need(c, 'admin');
-  const b = await readJson<{ ai?: AiSettingsPatch; outgoingWebhook?: string; outgoingWebhookSecret?: string; emailAllowedSenders?: string; publicOperator?: string; publicContact?: string; siteVerification?: string }>(c);
+  const b = await readJson<{ ai?: AiSettingsPatch; outgoingWebhook?: string; outgoingWebhookSecret?: string; emailAllowedSenders?: string; publicOperator?: string; publicContact?: string; siteVerification?: string; fileTabs?: string[] }>(c);
   if (b.ai) await saveAiSettings(c, b.ai);
+  if (b.fileTabs !== undefined) {
+    const tabs = cleanFileTabs(b.fileTabs);
+    if (!tabs) throw bad('分頁設定格式不正確');
+    await setSetting(c.env, 'file_tabs', JSON.stringify(tabs));
+  }
   // 公開頁面（關於、隱私權政策、服務條款）上顯示的營運者與聯絡方式，以及 Google 網站驗證
   if (b.publicOperator !== undefined) {
     const v = b.publicOperator.replace(/\s+/g, ' ').trim().slice(0, 60);

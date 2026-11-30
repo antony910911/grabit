@@ -410,12 +410,20 @@ try {
   const vfText = await vf.text();
   check('HTML 驗證檔可以下載，其他檔名不行', r.status === 200 && vf.status === 200 && vfText === 'google-site-verification: google1a2b3c4d5e.html' && (await fetch(BASE + '/google999.html')).status === 404, `${vf.status} ${vfText}`);
   check('不合法的驗證碼與 Email 被拒絕', (await api('/api/settings', { method: 'PUT', body: JSON.stringify({ siteVerification: '<script>x</script>' }) })).status === 400 && (await api('/api/settings', { method: 'PUT', body: JSON.stringify({ publicContact: 'not an email' }) })).status === 400);
+  // 檔案頁上排的分頁：預設全部、AI 待確認、失敗、重複；管理員可以自己挑
+  r = await api('/api/me');
+  check('檔案頁分頁預設只有四個', JSON.stringify(r.body.fileTabs) === JSON.stringify(['all', 'ai_review', 'failed', 'duplicate']), JSON.stringify(r.body.fileTabs));
+  r = await api('/api/settings', { method: 'PUT', body: JSON.stringify({ fileTabs: ['failed', 'unsorted', 'bogus'] }) });
+  const tabsNow = (await api('/api/me')).body.fileTabs;
+  check('管理員可以自訂分頁（「全部」一定在、不認得的會被忽略）', r.status === 200 && JSON.stringify(tabsNow) === JSON.stringify(['all', 'unsorted', 'failed']), JSON.stringify(tabsNow));
+  check('分頁設定格式錯誤會被拒絕', (await api('/api/settings', { method: 'PUT', body: JSON.stringify({ fileTabs: 'failed' }) })).status === 400);
+  await api('/api/settings', { method: 'PUT', body: JSON.stringify({ fileTabs: ['ai_review', 'failed', 'duplicate'] }) });
   const pubSite = (await api('/api/settings')).body.publicSite;
   check('系統設定提供要貼到 Google 的網址', pubSite.homeUrl.endsWith('/about') && pubSite.privacyUrl.endsWith('/privacy') && pubSite.termsUrl.endsWith('/terms') && pubSite.verification === 'google1a2b3c4d5e.html', JSON.stringify(pubSite));
 
   await webhook([ev('a1', 'file', '掃描檔A.pdf'), ev('a2', 'file', '不明檔案B.pdf'), ev('a3', 'file', '可疑檔案C.pdf')]);
   const a1 = await waitAi('掃描檔A.pdf');
-  check('高信心＋既有資料夾 → AI 自動歸檔、加專案與標籤', a1?.ai_status === 'done' && a1.folder_path === 'Farnesene/分析數據/2026' && a1.classified_by === 'ai' && a1.unsorted === 0 && a1.project_name === 'Farnesene' && a1.tags.some((t) => t.name === 'AI標籤') && a1.ai_summary === 'GC 分析的測試摘要' && a1.ai_suggestion?.applied?.folder === true, JSON.stringify(a1));
+  check('高信心＋既有資料夾 → AI 自動歸檔、加標籤（不再自動加專案）', a1?.ai_status === 'done' && a1.folder_path === 'Farnesene/分析數據/2026' && a1.classified_by === 'ai' && a1.unsorted === 0 && a1.project_name === null && a1.tags.some((t) => t.name === 'AI標籤') && a1.ai_summary === 'GC 分析的測試摘要' && a1.ai_suggestion?.applied?.folder === true, JSON.stringify(a1));
   check('自動改名預設關閉：只顯示建議檔名，不改原檔', a1?.stored_name !== 'AI建議檔名.pdf' && a1?.ai_suggestion?.suggestedName === 'AI建議檔名.pdf', JSON.stringify([a1?.stored_name, a1?.ai_suggestion?.suggestedName]));
   check('AI 搬移的檔案真的在雲端的新位置', (await drive()).some((p) => p.endsWith('Farnesene/分析數據/2026/掃描檔A.pdf')), JSON.stringify(await drive()));
   check('PDF 先轉成文字再交給模型（免費）', (await aiCalls()).some((c) => c.prompt.includes('AI_HIGH 這是一份 GC 分析報告')));
@@ -537,6 +545,7 @@ try {
   check('被加入的成員可以登入', !!V.session, JSON.stringify(V.location));
   COOKIE = pair(V.session);
   check('檢視者不能修改', (await post('/api/projects', { name: '不該建立' })).status === 403);
+  check('檢視者看得到分頁設定，但不能修改', JSON.stringify((await api('/api/me')).body.fileTabs) === JSON.stringify(['all', 'ai_review', 'failed', 'duplicate']) && (await api('/api/settings', { method: 'PUT', body: JSON.stringify({ fileTabs: ['skipped'] }) })).status === 403);
   check('檢視者看不到未授權群組的檔案', (await api('/api/files')).body.items.length === 0);
   check('檢視者不能進入成員管理', (await api('/api/users')).status === 403);
   check('檢視者沒有授權群組時看不到任何上傳者', (await api('/api/uploaders')).body.items.length === 0 && (await api('/api/uploaders')).body.unknown === 0);

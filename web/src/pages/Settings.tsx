@@ -3,6 +3,7 @@ import { api } from '../api';
 import { ErrorBox, Loading, Switch } from '../components';
 import { Link, useLoad, useMe, useToast } from '../lib';
 import { AiCard, type AiSettingsResp } from './AiSettings';
+import { TABS } from './Files';
 
 interface SettingsResp {
   webhookUrl: string;
@@ -13,6 +14,7 @@ interface SettingsResp {
   publicSite: { operator: string; contact: string; verification: string; homeUrl: string; privacyUrl: string; termsUrl: string; domain: string };
   fullText: boolean;
   semantic: boolean;
+  fileTabs: string[];
   outgoingWebhook: string;
   outgoingWebhookSecretSet: boolean;
   emailAllowedSenders: string;
@@ -42,6 +44,40 @@ export function Copy({ text }: { text: string }) {
         複製
       </button>
     </div>
+  );
+}
+
+/** 「檔案」頁上排要顯示哪些狀態分頁（所有成員都套用） */
+function FileTabsCard({ current, onSave }: { current: string[]; onSave: (tabs: string[]) => void }) {
+  const [picked, setPicked] = useState<string[]>(current);
+  useEffect(() => setPicked(current), [current]);
+  const changed = picked.join() !== current.join();
+  return (
+    <section className="card card-pad">
+      <h2>檔案頁的分頁</h2>
+      <p className="muted small">勾選要顯示在「檔案 → 全部」上排的分頁，所有成員都會套用。「全部」一定會顯示；從總覽點進來的狀態（例如待分類）就算沒勾，也會暫時出現。</p>
+      <div className="check-grid">
+        {TABS.map((t) => (
+          <label key={t.key} className="check-row">
+            <input
+              type="checkbox"
+              checked={t.key === 'all' || picked.includes(t.key)}
+              disabled={t.key === 'all'}
+              onChange={(e) => setPicked(TABS.map((x) => x.key).filter((k) => (k === t.key ? e.target.checked : picked.includes(k) || k === 'all')))}
+            />
+            <span>{t.label}</span>
+          </label>
+        ))}
+      </div>
+      <div className="row" style={{ justifyContent: 'flex-end', marginTop: 10, gap: 8 }}>
+        <button className="btn sm ghost" onClick={() => setPicked(['all', 'ai_review', 'failed', 'duplicate'])}>
+          恢復預設
+        </button>
+        <button className="btn sm primary" disabled={!changed} onClick={() => onSave(picked)}>
+          儲存
+        </button>
+      </div>
+    </section>
   );
 }
 
@@ -87,6 +123,8 @@ export function SettingsPage() {
       {loading && !s && <Loading />}
       {s && (
         <div className="stack">
+          <FileTabsCard current={s.fileTabs} onSave={(fileTabs) => void save({ fileTabs }, '已更新檔案頁的分頁').then(() => window.dispatchEvent(new Event('grabit-me-changed')))} />
+
           <section className="card card-pad">
             <div className="row" style={{ justifyContent: 'space-between' }}>
               <h2>Google 帳號登入</h2>
