@@ -231,8 +231,15 @@ function FolderMode({ tick, editable, onOpen, refresh }: ModeProps) {
   const toast = useToast();
   const afterMove = useAfterMove();
   const storages = useLoad(() => api<{ items: Storage[] }>('/storages'), []);
-  const [storageId, setStorageId] = useState<number | null>(null);
-  const sid = storageId ?? storages.data?.items[0]?.id ?? null;
+  // 有好幾個雲端空間時，記住上次看的是哪一個
+  const [storageId, setStorageId] = useState<number | null>(() => {
+    try {
+      return Number(localStorage.getItem('grabit-folder-storage')) || null;
+    } catch {
+      return null;
+    }
+  });
+  const sid = storages.data?.items.find((s) => s.id === storageId)?.id ?? storages.data?.items[0]?.id ?? null;
   const [path, setPath] = useState(() => currentUrl().searchParams.get('path') ?? '');
   const stats = useLoad(() => (sid ? api<{ items: FolderStat[] }>(`/folders?storage=${sid}`) : Promise.resolve({ items: [] })), [sid, tick]);
   const files = useLoad(
@@ -253,6 +260,16 @@ function FolderMode({ tick, editable, onOpen, refresh }: ModeProps) {
     else q.delete('path');
     replaceUrl(`/library?${q}`);
   };
+  const pickStorage = (id: number) => {
+    setStorageId(id);
+    try {
+      localStorage.setItem('grabit-folder-storage', String(id));
+    } catch {
+      /* 無痕模式等情況存不了，沒關係 */
+    }
+    go('');
+  };
+  const many = (storages.data?.items.length ?? 0) > 1;
   const drop = async (folder: string, id: number) => {
     try {
       const r = await api<{ moved: number; batchId: string; suggestion: null }>('/files/move', { method: 'POST', json: { ids: [id], folderPath: folder } });
@@ -268,9 +285,9 @@ function FolderMode({ tick, editable, onOpen, refresh }: ModeProps) {
   return (
     <div className="finder">
       <aside className="finder-side">
-        {storages.data && storages.data.items.length > 1 && (
-          <select className="select side-select" value={sid ?? ''} onChange={(e) => (setStorageId(Number(e.target.value)), go(''))} aria-label="雲端空間">
-            {storages.data.items.map((s) => (
+        {many && (
+          <select className="select side-select" value={sid ?? ''} onChange={(e) => pickStorage(Number(e.target.value))} aria-label="雲端空間">
+            {storages.data!.items.map((s) => (
               <option key={s.id} value={s.id}>
                 {s.name}
               </option>
@@ -295,6 +312,17 @@ function FolderMode({ tick, editable, onOpen, refresh }: ModeProps) {
         )}
       </aside>
       <section className="finder-main">
+        {many && (
+          // 手機沒有左側欄，雲端空間改成上方的切換列
+          <div className="storage-switch" role="tablist" aria-label="雲端空間">
+            {storages.data!.items.map((s) => (
+              <button key={s.id} role="tab" aria-selected={s.id === sid} className={s.id === sid ? 'active' : ''} onClick={() => s.id !== sid && pickStorage(s.id)}>
+                <Icon name="cloud" />
+                {s.name}
+              </button>
+            ))}
+          </div>
+        )}
         <div className="finder-bar">
           <button className="btn icon ghost" disabled={!path} onClick={() => go(crumbs.slice(0, -1).join('/'))} aria-label="上一層">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
