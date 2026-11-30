@@ -229,16 +229,23 @@ function FileLine({ f, onOpen, editable, extra }: { f: FileItem; onOpen: (id: nu
 function FolderMode({ tick, editable, onOpen, refresh }: ModeProps) {
   const toast = useToast();
   const afterMove = useAfterMove();
-  const storages = useLoad(() => api<{ items: Storage[] }>('/storages'), []);
-  // 有好幾個雲端空間時，記住上次看的是哪一個
-  const [storageId, setStorageId] = useState<number | null>(() => {
+  const storages = useLoad(() => api<{ items: Storage[]; folderStorage: number | null }>('/storages'), []);
+  // 管理員指定優先顯示的雲端排第一個、預設先打開；使用者自己切換過就記住（管理員改了設定之後重新以新設定為準）
+  const [picked, setPicked] = useState<{ id: number; base: number | null } | null>(() => {
     try {
-      return Number(localStorage.getItem('grabit-folder-storage')) || null;
+      const v = JSON.parse(localStorage.getItem('grabit-folder-storage') ?? 'null') as { id: number; base: number | null } | null;
+      return v && typeof v.id === 'number' ? v : null;
     } catch {
       return null;
     }
   });
-  const sid = storages.data?.items.find((s) => s.id === storageId)?.id ?? storages.data?.items[0]?.id ?? null;
+  const list = useMemo(() => {
+    const items = storages.data?.items ?? [];
+    const pref = storages.data?.folderStorage;
+    return pref ? [...items].sort((a, b) => Number(b.id === pref) - Number(a.id === pref)) : items;
+  }, [storages.data]);
+  const preferred = list[0]?.id ?? null;
+  const sid = (picked && picked.base === preferred && list.some((s) => s.id === picked.id) ? picked.id : null) ?? preferred;
   const [path, setPath] = useState(() => currentUrl().searchParams.get('path') ?? '');
   const stats = useLoad(() => (sid ? api<{ items: FolderStat[] }>(`/folders?storage=${sid}`) : Promise.resolve({ items: [] })), [sid, tick]);
   const files = useLoad(
@@ -278,7 +285,7 @@ function FolderMode({ tick, editable, onOpen, refresh }: ModeProps) {
     const d = fsort.key === 'size' ? (a.size ?? 0) - (b.size ?? 0) : fsort.key === 'time' ? byName(a.received_at, b.received_at) : byName(name(a), name(b));
     return sign * d || byName(name(a), name(b));
   });
-  const rootName = storages.data?.items.find((s) => s.id === sid)?.root_folder ?? 'GrabIt';
+  const rootName = list.find((s) => s.id === sid)?.root_folder ?? 'GrabIt';
 
   const go = (p: string) => {
     setPath(p);
@@ -288,15 +295,16 @@ function FolderMode({ tick, editable, onOpen, refresh }: ModeProps) {
     replaceUrl(`/library?${q}`);
   };
   const pickStorage = (id: number) => {
-    setStorageId(id);
+    const v = { id, base: preferred };
+    setPicked(v);
     try {
-      localStorage.setItem('grabit-folder-storage', String(id));
+      localStorage.setItem('grabit-folder-storage', JSON.stringify(v));
     } catch {
       /* 無痕模式等情況存不了，沒關係 */
     }
     go('');
   };
-  const many = (storages.data?.items.length ?? 0) > 1;
+  const many = list.length > 1;
   const drop = async (folder: string, id: number) => {
     try {
       const r = await api<{ moved: number; batchId: string; suggestion: null }>('/files/move', { method: 'POST', json: { ids: [id], folderPath: folder } });
@@ -314,7 +322,7 @@ function FolderMode({ tick, editable, onOpen, refresh }: ModeProps) {
       <aside className="finder-side">
         {many && (
           <select className="select side-select" value={sid ?? ''} onChange={(e) => pickStorage(Number(e.target.value))} aria-label="雲端空間">
-            {storages.data!.items.map((s) => (
+            {list.map((s) => (
               <option key={s.id} value={s.id}>
                 {s.name}
               </option>
@@ -342,7 +350,7 @@ function FolderMode({ tick, editable, onOpen, refresh }: ModeProps) {
         {many && (
           // 手機沒有左側欄，雲端空間改成上方的切換列
           <div className="storage-switch" role="tablist" aria-label="雲端空間">
-            {storages.data!.items.map((s) => (
+            {list.map((s) => (
               <button key={s.id} role="tab" aria-selected={s.id === sid} className={s.id === sid ? 'active' : ''} onClick={() => s.id !== sid && pickStorage(s.id)}>
                 <Icon name="cloud" />
                 {s.name}
