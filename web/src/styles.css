@@ -690,3 +690,12 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 .login-links a { color: var(--muted); }
 
 .check-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 6px 12px; }
+.arrange-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: 10px; }
+.arrange-list li { display: flex; align-items: center; gap: 4px; padding: 6px 8px 6px 12px; border-top: 1px solid var(--border); }
+.arrange-list li:first-child { border-top: 0; }
+.arrange-list li.off .arrange-name { color: var(--muted); text-decoration: line-through; }
+.arrange-list .check-row { align-items: center; }
+.arrange-list .check-row input { margin-top: 0; }
+.arrange-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.arrange-list .btn.icon svg { width: 18px; height: 18px; }
+.file-summary { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; white-space: normal; }

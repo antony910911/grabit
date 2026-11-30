@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api, type FileItem, type Sources, type Stats, type Uploader } from '../api';
 import { Empty, ErrorBox, FileIcon, FolderInput, Icon, Loading, Sheet, SourceIcon, StatusBadge, Switch, TagChip } from '../components';
 import { FileSheet, useAfterMove } from '../FileSheet';
-import { ask, canEdit, currentUrl, formatTime, replaceUrl, useLoad, useMe, useToast } from '../lib';
+import { ask, canEdit, currentUrl, formatBytes, formatTime, replaceUrl, useLoad, useMe, useToast } from '../lib';
 
 /** 上排的狀態分頁；實際顯示哪些由管理員在「設定 → 一般」決定（預設：全部、AI 待確認、失敗、重複） */
 export const TABS = [
@@ -16,6 +16,31 @@ export const TABS = [
   { key: 'duplicate', label: '重複', count: 'duplicates' },
   { key: 'skipped', label: '略過' },
 ] as const;
+
+/** 檔案清單每一列可以顯示的資訊；實際顯示哪些由管理員在「設定 → 一般」決定 */
+export const FILE_FIELDS: { key: string; label: string }[] = [
+  { key: 'group', label: '來源群組' },
+  { key: 'uploader', label: '上傳者' },
+  { key: 'folder', label: '資料夾位置' },
+  { key: 'storage', label: '雲端空間' },
+  { key: 'time', label: '收到時間' },
+  { key: 'size', label: '檔案大小' },
+  { key: 'version', label: '版本' },
+  { key: 'tags', label: '標籤' },
+  { key: 'summary', label: 'AI 摘要' },
+  { key: 'status', label: '狀態標記' },
+];
+export const DEFAULT_FILE_FIELDS = ['group', 'uploader', 'folder', 'time', 'version', 'tags', 'status'];
+
+/** 依個人設定排列群組，隱藏的拿掉；沒排過的群組照原本的順序接在後面 */
+function arrangeGroups<T extends { id: string }>(groups: T[], order: string[], hidden: string[]): T[] {
+  const rank = new Map(order.map((id, i) => [id, i]));
+  return groups
+    .map((g, i) => ({ g, i }))
+    .filter(({ g }) => !hidden.includes(g.id))
+    .sort((a, b) => (rank.get(a.g.id) ?? order.length + a.i) - (rank.get(b.g.id) ?? order.length + b.i))
+    .map(({ g }) => g);
+}
 
 const TYPES: [string, string][] = [
   ['', '所有類型'],
@@ -158,6 +183,7 @@ export function SourcePanel({
   set,
   uploaders,
   onPin,
+  onArrange,
 }: {
   sources: Sources | null;
   total: number;
@@ -165,8 +191,13 @@ export function SourcePanel({
   set: (f: Partial<Filters>) => void;
   uploaders: UploaderList | null;
   onPin: (u: Uploader) => void;
+  onArrange: () => void;
 }) {
+  const me = useMe();
   if (!sources) return <Loading />;
+  const hidden = me?.prefs?.hiddenGroups ?? [];
+  const groups = arrangeGroups(sources.groups, me?.prefs?.groupOrder ?? [], hidden);
+  const hiddenCount = sources.groups.length - groups.length;
   const item = (active: boolean, onClick: () => void, label: ReactNode, n: number) => (
     <button className={`src ${active ? 'active' : ''}`} onClick={onClick}>
       {label}
@@ -185,7 +216,7 @@ export function SourcePanel({
       <FilterSection
         id="groups"
         title="群組"
-        items={sources.groups}
+        items={groups}
         keyOf={(g) => g.id}
         isActive={(g) => filters.group === g.id}
         text={(g) => g.name ?? ''}
@@ -199,6 +230,13 @@ export function SourcePanel({
             </>,
             g.count,
           )
+        }
+        footer={
+          sources.groups.length > 1 ? (
+            <button className="src src-more" onClick={onArrange}>
+              排列／隱藏群組{hiddenCount ? `（已隱藏 ${hiddenCount} 個）` : ''}
+            </button>
+          ) : undefined
         }
       />
       <FilterSection
@@ -260,6 +298,19 @@ export function SourcePanel({
 
 export function FileRow({ f, selecting, selected, onToggle, onOpen, draggable }: { f: FileItem; selecting: boolean; selected: boolean; onToggle: () => void; onOpen: () => void; draggable?: boolean }) {
   const press = useRef<number | null>(null);
+  const me = useMe();
+  const show = new Set(me?.fileFields ?? DEFAULT_FILE_FIELDS);
+  // 失敗的檔案不管設定如何都顯示錯誤原因
+  const meta: ReactNode[] = [];
+  if (show.has('group')) meta.push(<span key="g"><SourceIcon type={f.source} /> {f.group_name}</span>);
+  if (show.has('uploader') && f.uploader_name) meta.push(f.uploader_name);
+  if (f.status === 'failed') meta.push(f.error ?? '處理失敗');
+  else if (show.has('folder')) meta.push(f.folder_path ?? '等待處理');
+  if (show.has('storage') && f.storage_name) meta.push(f.storage_name);
+  if (show.has('time')) meta.push(formatTime(f.received_at));
+  if (show.has('size') && f.size != null) meta.push(formatBytes(f.size));
+  const version = show.has('version') && f.version_label;
+  const tags = show.has('tags') ? f.tags : [];
   return (
     <div
       className="item"
@@ -287,20 +338,27 @@ export function FileRow({ f, selecting, selected, onToggle, onOpen, draggable }:
       <FileIcon ext={f.ext} type={f.message_type} />
       <div className="grow">
         <div className="title">{f.stored_name ?? f.original_name}</div>
-        <div className="meta">
-          <SourceIcon type={f.source} /> {f.group_name}
-          {f.uploader_name ? ` · ${f.uploader_name}` : ''} · {f.status === 'failed' ? f.error : f.folder_path ?? '等待處理'} · {formatTime(f.received_at)}
-        </div>
-        {(f.tags.length > 0 || f.version_label) && (
+        {meta.length > 0 && (
+          <div className="meta">
+            {meta.map((m, i) => (
+              <span key={i}>
+                {i > 0 && ' · '}
+                {m}
+              </span>
+            ))}
+          </div>
+        )}
+        {show.has('summary') && f.ai_summary && <div className="meta file-summary">{f.ai_summary}</div>}
+        {(tags.length > 0 || version) && (
           <div className="sub">
-            {f.version_label && <span className="version-pill">{f.version_label}{f.version_count > 1 ? ` · 共 ${f.version_count} 版` : ''}</span>}
-            {f.tags.slice(0, 4).map((t) => (
+            {version && <span className="version-pill">{f.version_label}{f.version_count > 1 ? ` · 共 ${f.version_count} 版` : ''}</span>}
+            {tags.slice(0, 4).map((t) => (
               <TagChip key={t.id} tag={t} />
             ))}
           </div>
         )}
       </div>
-      <StatusBadge file={f} />
+      {(show.has('status') || f.status === 'failed') && <StatusBadge file={f} />}
     </div>
   );
 }
@@ -325,6 +383,7 @@ export function Files() {
   const [batchMove, setBatchMove] = useState(false);
   const [bulkLabel, setBulkLabel] = useState(false);
   const [filterSheet, setFilterSheet] = useState(false);
+  const [arrange, setArrange] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [aliasDraft, setAliasDraft] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -494,7 +553,7 @@ export function Files() {
 
       <div className="files-layout">
         <aside className="source-panel card card-pad">
-          <SourcePanel sources={sources.data} total={stats.data?.archived ?? 0} filters={filters} set={set} uploaders={uploaders.data} onPin={pin} />
+          <SourcePanel sources={sources.data} total={stats.data?.archived ?? 0} filters={filters} set={set} uploaders={uploaders.data} onPin={pin} onArrange={() => setArrange(true)} />
         </aside>
         <div>
           <div className="tabs" role="tablist">
@@ -641,10 +700,15 @@ export function Files() {
               }}
               uploaders={uploaders.data}
               onPin={pin}
+              onArrange={() => {
+                setFilterSheet(false);
+                setArrange(true);
+              }}
             />
           </div>
         </Sheet>
       )}
+      {arrange && sources.data && <ArrangeGroups groups={sources.data.groups} onClose={() => setArrange(false)} />}
       {bulkLabel && (
         <BulkLabel
           ids={[...selected]}
@@ -671,6 +735,80 @@ export function Files() {
         />
       )}
     </>
+  );
+}
+
+/** 每個人自己排列、隱藏檔案頁「群組」篩選裡的群組（存在帳號裡，換裝置也一樣） */
+function ArrangeGroups({ groups, onClose }: { groups: Sources['groups']; onClose: () => void }) {
+  const me = useMe();
+  const toast = useToast();
+  const order = me?.prefs?.groupOrder ?? [];
+  const [list, setList] = useState(() => arrangeGroups(groups, order, []));
+  const [hidden, setHidden] = useState<string[]>(() => me?.prefs?.hiddenGroups ?? []);
+  const [busy, setBusy] = useState(false);
+  const move = (i: number, d: -1 | 1) =>
+    setList((l) => {
+      const n = [...l];
+      const j = i + d;
+      if (j < 0 || j >= n.length) return l;
+      [n[i], n[j]] = [n[j]!, n[i]!];
+      return n;
+    });
+  const save = async (next: { groupOrder: string[]; hiddenGroups: string[] }) => {
+    setBusy(true);
+    try {
+      await api('/me/prefs', { method: 'PUT', json: next });
+      window.dispatchEvent(new Event('grabit-me-changed'));
+      toast('已更新群組的排列');
+      onClose();
+    } catch (e) {
+      toast((e as Error).message, 'error');
+      setBusy(false);
+    }
+  };
+  return (
+    <Sheet
+      title="排列／隱藏群組"
+      onClose={onClose}
+      actions={
+        <>
+          <button className="btn ghost" disabled={busy} onClick={() => save({ groupOrder: [], hiddenGroups: [] })}>
+            恢復預設
+          </button>
+          <button className="btn" onClick={onClose}>
+            取消
+          </button>
+          <button className="btn primary" disabled={busy} onClick={() => save({ groupOrder: list.map((g) => g.id), hiddenGroups: hidden.filter((id) => list.some((g) => g.id === id)) })}>
+            儲存
+          </button>
+        </>
+      }
+    >
+      <p className="muted small" style={{ marginTop: 0 }}>
+        只影響你自己看到的「群組」篩選清單，其他成員不受影響。隱藏的群組檔案還是會出現在「全部檔案」和搜尋結果裡。
+      </p>
+      <ul className="arrange-list">
+        {list.map((g, i) => {
+          const off = hidden.includes(g.id);
+          return (
+            <li key={g.id} className={off ? 'off' : ''}>
+              <label className="check-row grow">
+                <input type="checkbox" checked={!off} onChange={() => setHidden((h) => (off ? h.filter((x) => x !== g.id) : [...h, g.id]))} aria-label={`顯示 ${g.name}`} />
+                <SourceIcon type={g.source_type} />
+                <span className="arrange-name">{g.name || '（未命名）'}</span>
+                <span className="muted small">{g.count}</span>
+              </label>
+              <button className="btn sm ghost icon" disabled={i === 0} onClick={() => move(i, -1)} aria-label={`把 ${g.name} 往上移`}>
+                <Icon name="up" />
+              </button>
+              <button className="btn sm ghost icon" disabled={i === list.length - 1} onClick={() => move(i, 1)} aria-label={`把 ${g.name} 往下移`}>
+                <Icon name="down" />
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </Sheet>
   );
 }
 

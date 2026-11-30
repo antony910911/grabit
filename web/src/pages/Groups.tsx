@@ -154,6 +154,7 @@ function GroupSettings({ group, onClose, onSaved }: { group: Group; onClose: () 
     <Sheet
       title={`群組設定：${group.alias || group.name}`}
       onClose={onClose}
+      wide
       actions={
         <>
           <button className="btn" onClick={onClose}>

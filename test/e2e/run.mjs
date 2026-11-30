@@ -418,6 +418,20 @@ try {
   check('管理員可以自訂分頁（「全部」一定在、不認得的會被忽略）', r.status === 200 && JSON.stringify(tabsNow) === JSON.stringify(['all', 'unsorted', 'failed']), JSON.stringify(tabsNow));
   check('分頁設定格式錯誤會被拒絕', (await api('/api/settings', { method: 'PUT', body: JSON.stringify({ fileTabs: 'failed' }) })).status === 400);
   await api('/api/settings', { method: 'PUT', body: JSON.stringify({ fileTabs: ['ai_review', 'failed', 'duplicate'] }) });
+  // 檔案清單每一列顯示的資訊（管理員設定）
+  check('清單顯示資訊有預設值', JSON.stringify((await api('/api/me')).body.fileFields) === JSON.stringify(['group', 'uploader', 'folder', 'time', 'version', 'tags', 'status']));
+  r = await api('/api/settings', { method: 'PUT', body: JSON.stringify({ fileFields: ['size', 'group', 'nope', 'summary'] }) });
+  check('管理員可以自訂清單顯示的資訊（依固定順序、忽略不認得的）', r.status === 200 && JSON.stringify((await api('/api/me')).body.fileFields) === JSON.stringify(['group', 'size', 'summary']), JSON.stringify((await api('/api/me')).body.fileFields));
+  check('清單顯示資訊格式錯誤會被拒絕', (await api('/api/settings', { method: 'PUT', body: JSON.stringify({ fileFields: 'size' }) })).status === 400);
+  await api('/api/settings', { method: 'PUT', body: JSON.stringify({ fileFields: ['group', 'uploader', 'folder', 'time', 'version', 'tags', 'status'] }) });
+  // 個人的群組排列與隱藏
+  r = await api('/api/me/prefs', { method: 'PUT', body: JSON.stringify({ groupOrder: ['Cgroup2', 'Cgroup1', 'Cgroup2', 42], hiddenGroups: ['Cadmin'] }) });
+  const prefsNow = (await api('/api/me')).body.prefs;
+  check('可以自己排列、隱藏群組（去掉重複與不合法的值，外觀設定不受影響）', r.status === 200 && JSON.stringify(prefsNow.groupOrder) === JSON.stringify(['Cgroup2', 'Cgroup1']) && JSON.stringify(prefsNow.hiddenGroups) === JSON.stringify(['Cadmin']) && !!prefsNow.palette, JSON.stringify(prefsNow));
+  await api('/api/me/prefs', { method: 'PUT', body: JSON.stringify({ fontSize: 'lg' }) });
+  check('改外觀不會清掉群組排列', JSON.stringify((await api('/api/me')).body.prefs.groupOrder) === JSON.stringify(['Cgroup2', 'Cgroup1']));
+  check('群組排列格式錯誤會被拒絕', (await api('/api/me/prefs', { method: 'PUT', body: JSON.stringify({ hiddenGroups: 'x' }) })).status === 400);
+  await api('/api/me/prefs', { method: 'PUT', body: JSON.stringify({ groupOrder: [], hiddenGroups: [], fontSize: 'md' }) });
   const pubSite = (await api('/api/settings')).body.publicSite;
   check('系統設定提供要貼到 Google 的網址', pubSite.homeUrl.endsWith('/about') && pubSite.privacyUrl.endsWith('/privacy') && pubSite.termsUrl.endsWith('/terms') && pubSite.verification === 'google1a2b3c4d5e.html', JSON.stringify(pubSite));
 
@@ -546,6 +560,7 @@ try {
   COOKIE = pair(V.session);
   check('檢視者不能修改', (await post('/api/projects', { name: '不該建立' })).status === 403);
   check('檢視者看得到分頁設定，但不能修改', JSON.stringify((await api('/api/me')).body.fileTabs) === JSON.stringify(['all', 'ai_review', 'failed', 'duplicate']) && (await api('/api/settings', { method: 'PUT', body: JSON.stringify({ fileTabs: ['skipped'] }) })).status === 403);
+  check('檢視者也可以排列自己的群組清單', (await api('/api/me/prefs', { method: 'PUT', body: JSON.stringify({ hiddenGroups: ['Cgroup1'] }) })).status === 200 && (await api('/api/settings', { method: 'PUT', body: JSON.stringify({ fileFields: ['size'] }) })).status === 403);
   check('檢視者看不到未授權群組的檔案', (await api('/api/files')).body.items.length === 0);
   check('檢視者不能進入成員管理', (await api('/api/users')).status === 403);
   check('檢視者沒有授權群組時看不到任何上傳者', (await api('/api/uploaders')).body.items.length === 0 && (await api('/api/uploaders')).body.unknown === 0);

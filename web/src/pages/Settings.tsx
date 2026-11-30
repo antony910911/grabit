@@ -3,7 +3,7 @@ import { api } from '../api';
 import { ErrorBox, Loading, Switch } from '../components';
 import { Link, useLoad, useMe, useToast } from '../lib';
 import { AiCard, type AiSettingsResp } from './AiSettings';
-import { TABS } from './Files';
+import { DEFAULT_FILE_FIELDS, FILE_FIELDS, TABS } from './Files';
 
 interface SettingsResp {
   webhookUrl: string;
@@ -15,6 +15,7 @@ interface SettingsResp {
   fullText: boolean;
   semantic: boolean;
   fileTabs: string[];
+  fileFields: string[];
   outgoingWebhook: string;
   outgoingWebhookSecretSet: boolean;
   emailAllowedSenders: string;
@@ -47,33 +48,51 @@ export function Copy({ text }: { text: string }) {
   );
 }
 
-/** 「檔案」頁上排要顯示哪些狀態分頁（所有成員都套用） */
-function FileTabsCard({ current, onSave }: { current: string[]; onSave: (tabs: string[]) => void }) {
+/** 勾選清單卡片：檔案頁的分頁、檔案清單顯示的資訊（所有成員都套用） */
+function PickCard({
+  title,
+  hint,
+  options,
+  current,
+  defaults,
+  locked,
+  onSave,
+}: {
+  title: string;
+  hint: string;
+  options: readonly { key: string; label: string }[];
+  current: string[];
+  defaults: string[];
+  locked?: string;
+  onSave: (keys: string[]) => void;
+}) {
   const [picked, setPicked] = useState<string[]>(current);
   useEffect(() => setPicked(current), [current]);
-  const changed = picked.join() !== current.join();
+  const keys = options.map((o) => o.key);
+  const normalize = (l: string[]) => keys.filter((k) => k === locked || l.includes(k));
+  const changed = normalize(picked).join() !== normalize(current).join();
   return (
     <section className="card card-pad">
-      <h2>檔案頁的分頁</h2>
-      <p className="muted small">勾選要顯示在「檔案 → 全部」上排的分頁，所有成員都會套用。「全部」一定會顯示；從總覽點進來的狀態（例如待分類）就算沒勾，也會暫時出現。</p>
+      <h2>{title}</h2>
+      <p className="muted small">{hint}</p>
       <div className="check-grid">
-        {TABS.map((t) => (
+        {options.map((t) => (
           <label key={t.key} className="check-row">
             <input
               type="checkbox"
-              checked={t.key === 'all' || picked.includes(t.key)}
-              disabled={t.key === 'all'}
-              onChange={(e) => setPicked(TABS.map((x) => x.key).filter((k) => (k === t.key ? e.target.checked : picked.includes(k) || k === 'all')))}
+              checked={t.key === locked || picked.includes(t.key)}
+              disabled={t.key === locked}
+              onChange={(e) => setPicked(normalize(e.target.checked ? [...picked, t.key] : picked.filter((k) => k !== t.key)))}
             />
             <span>{t.label}</span>
           </label>
         ))}
       </div>
       <div className="row" style={{ justifyContent: 'flex-end', marginTop: 10, gap: 8 }}>
-        <button className="btn sm ghost" onClick={() => setPicked(['all', 'ai_review', 'failed', 'duplicate'])}>
+        <button className="btn sm ghost" onClick={() => setPicked(defaults)}>
           恢復預設
         </button>
-        <button className="btn sm primary" disabled={!changed} onClick={() => onSave(picked)}>
+        <button className="btn sm primary" disabled={!changed} onClick={() => onSave(normalize(picked))}>
           儲存
         </button>
       </div>
@@ -123,7 +142,23 @@ export function SettingsPage() {
       {loading && !s && <Loading />}
       {s && (
         <div className="stack">
-          <FileTabsCard current={s.fileTabs} onSave={(fileTabs) => void save({ fileTabs }, '已更新檔案頁的分頁').then(() => window.dispatchEvent(new Event('grabit-me-changed')))} />
+          <PickCard
+            title="檔案頁的分頁"
+            hint="勾選要顯示在「檔案 → 全部」上排的分頁，所有成員都會套用。「全部」一定會顯示；從總覽點進來的狀態（例如待分類）就算沒勾，也會暫時出現。"
+            options={TABS}
+            current={s.fileTabs}
+            defaults={['all', 'ai_review', 'failed', 'duplicate']}
+            locked="all"
+            onSave={(fileTabs) => void save({ fileTabs }, '已更新檔案頁的分頁').then(() => window.dispatchEvent(new Event('grabit-me-changed')))}
+          />
+          <PickCard
+            title="檔案清單顯示的資訊"
+            hint="勾選「檔案 → 全部」每一列要顯示哪些資訊，所有成員都會套用。檔名一定會顯示；處理失敗的檔案一定會顯示錯誤原因和「失敗」標記。"
+            options={FILE_FIELDS}
+            current={s.fileFields}
+            defaults={DEFAULT_FILE_FIELDS}
+            onSave={(fileFields) => void save({ fileFields }, '已更新檔案清單顯示的資訊').then(() => window.dispatchEvent(new Event('grabit-me-changed')))}
+          />
 
           <section className="card card-pad">
             <div className="row" style={{ justifyContent: 'space-between' }}>
