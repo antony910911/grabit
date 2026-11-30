@@ -28,6 +28,23 @@ export function fileScope(user: CurrentUser, alias = 'f'): Scope {
   return { sql: `${alias}.group_id IN (SELECT group_id FROM user_groups WHERE email = ?)`, binds: [user.email] };
 }
 
+/**
+ * 使用者自己在檔案頁隱藏的群組：這些群組的檔案不出現在清單、計數與最近收到裡。
+ * 只是個人的檢視偏好，不是權限；直接用群組篩選或打開檔案還是看得到。
+ */
+export async function hiddenGroupScope(env: Env, email: string, alias = 'f'): Promise<Scope> {
+  const row = await env.DB.prepare('SELECT prefs FROM users WHERE email = ?').bind(email).first<{ prefs: string | null }>();
+  let ids: string[] = [];
+  try {
+    const p = JSON.parse(row?.prefs || '{}') as { hiddenGroups?: unknown };
+    if (Array.isArray(p.hiddenGroups)) ids = p.hiddenGroups.filter((x): x is string => typeof x === 'string').slice(0, 500);
+  } catch {
+    // 忽略損壞的設定
+  }
+  if (!ids.length) return { sql: '1 = 1', binds: [] };
+  return { sql: `${alias}.group_id NOT IN (SELECT value FROM json_each(?))`, binds: [JSON.stringify(ids)] };
+}
+
 export function canSeeGroup(user: CurrentUser, groupId: string): boolean {
   return user.role === 'admin' || user.allGroups || user.groups.includes(groupId);
 }

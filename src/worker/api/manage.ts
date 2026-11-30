@@ -1,7 +1,7 @@
 // 總覽、規則、規則建議、專案、標籤、群組、雲端空間、成員、設定、紀錄、AI 查詢
 import { Hono } from 'hono';
 import { getGroup, getSetting, listRules, log, setSetting, deleteSetting } from '../db';
-import { canSeeGroup, fileScope, type Role } from '../permissions';
+import { canSeeGroup, fileScope, hiddenGroupScope, type Role } from '../permissions';
 import { classify, renderPath, splitList, templateVars, type MatchType, type Rule } from '../rules';
 import { AiQuotaError, AiTransientError, WORKERS_MODELS, DEFAULT_GEMINI_MODEL } from '../ai';
 import { parseVerification, siteInfo } from '../public';
@@ -159,7 +159,10 @@ manage.post('/me/logout-others', async (c) => {
 });
 
 manage.get('/stats', async (c) => {
-  const scope = fileScope(c.get('user'));
+  // 權限範圍＋自己隱藏的群組（隱藏的群組檔案不算進總覽與分頁的數字）
+  const base = fileScope(c.get('user'));
+  const hidden = await hiddenGroupScope(c.env, c.get('user').email);
+  const scope = { sql: `${base.sql} AND ${hidden.sql}`, binds: [...base.binds, ...hidden.binds] };
   const s = await c.env.DB.prepare(
     `SELECT
       SUM(CASE WHEN f.status = 'done' THEN 1 ELSE 0 END) AS archived,
@@ -210,7 +213,10 @@ manage.get('/stats', async (c) => {
 /** 檔案頁左側的「檔案來源／專案／標籤」清單 */
 manage.get('/sources', async (c) => {
   const user = c.get('user');
-  const scope = fileScope(user);
+  const base = fileScope(user);
+  const hidden = await hiddenGroupScope(c.env, user.email);
+  // 標籤、年份的數字不算自己隱藏的群組；群組清單本身照列（排列／隱藏的畫面要用）
+  const scope = { sql: `${base.sql} AND ${hidden.sql}`, binds: [...base.binds, ...hidden.binds] };
   const groups = (
     await c.env.DB.prepare(
       `SELECT g.id, g.source_type, COALESCE(g.alias, g.name) AS name, g.configured, g.enabled, g.joined,

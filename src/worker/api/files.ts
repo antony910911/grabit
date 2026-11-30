@@ -2,7 +2,7 @@
 import { Hono } from 'hono';
 import { addTags, getFile, getGroup, log, projectIdByName, type FileRow } from '../db';
 import { queueAi, type StoredSuggestion } from '../ai-job';
-import { canSeeGroup, fileScope, type CurrentUser } from '../permissions';
+import { canSeeGroup, fileScope, hiddenGroupScope, type CurrentUser } from '../permissions';
 import { classifyFile, enqueueFile, DUPLICATE_FOLDER } from '../processor';
 import { getStorage, providerFor, type StorageRow } from '../storage';
 import { driveConfig } from '../storage/gdrive';
@@ -26,6 +26,15 @@ const CATEGORY_EXT: Record<string, string[]> = {
   video: ['mp4', 'mov', 'm4v'],
   audio: ['m4a', 'mp3', 'wav'],
   archive: ['zip', 'rar', '7z'],
+};
+
+/** 檔案清單可以依哪一欄排序（只接受這幾種，不會把使用者輸入放進 SQL） */
+const SORTS: Record<string, { expr: string; dir: 'ASC' | 'DESC' }> = {
+  time: { expr: 'f.received_at', dir: 'DESC' },
+  name: { expr: 'lower(COALESCE(f.stored_name, f.original_name))', dir: 'ASC' },
+  uploader: { expr: "lower(NULLIF(COALESCE(u.alias, u.display_name, f.sender_name), ''))", dir: 'ASC' },
+  type: { expr: "lower(NULLIF(f.ext, ''))", dir: 'ASC' },
+  size: { expr: 'f.size', dir: 'DESC' },
 };
 
 export const FILE_SELECT = `SELECT f.id, f.group_id, f.sender_name, f.message_type, f.original_name, f.stored_name, f.ext, f.size, f.folder_path, f.drive_link,
@@ -122,6 +131,11 @@ files.get('/files', async (c) => {
   if (q.group) {
     parts.where.push('f.group_id = ?');
     parts.binds.push(q.group);
+  } else if (q.showHidden !== '1') {
+    // 自己隱藏的群組，檔案也不顯示（直接篩選那個群組時例外）
+    const hidden = await hiddenGroupScope(c.env, c.get('user').email);
+    parts.where.push(hidden.sql);
+    parts.binds.push(...hidden.binds);
   }
   if (q.uploader) {
     // 依唯一 ID 篩選（不是依名稱）；unknown＝沒有 ID 的舊檔案
@@ -162,7 +176,11 @@ files.get('/files', async (c) => {
     parts.where.push(`(f.version_key IS NULL OR f.status != 'done' OR NOT EXISTS (SELECT 1 FROM files v WHERE v.version_key = f.version_key AND v.status = 'done'
       AND (v.version_rank > f.version_rank OR (v.version_rank = f.version_rank AND (v.received_at > f.received_at OR (v.received_at = f.received_at AND v.id > f.id))))))`);
   }
-  const rows = await c.env.DB.prepare(`${FILE_SELECT} WHERE ${parts.where.join(' AND ')} ORDER BY f.received_at DESC, f.id DESC LIMIT ? OFFSET ?`)
+  const sort = SORTS[q.sort ?? ''] ?? SORTS.time!;
+  const dir = q.dir === 'asc' ? 'ASC' : q.dir === 'desc' ? 'DESC' : sort.dir;
+  // 空值（沒有上傳者、沒有大小）一律排在最後；同值時新的在前
+  const order = `(${sort.expr}) IS NULL, ${sort.expr} ${dir}, f.received_at DESC, f.id DESC`;
+  const rows = await c.env.DB.prepare(`${FILE_SELECT} WHERE ${parts.where.join(' AND ')} ORDER BY ${order} LIMIT ? OFFSET ?`)
     .bind(...parts.binds, limit + 1, offset)
     .all<{ tags_json: string | null }>();
   return c.json({ items: await withCloudAccess(c, rows.results.slice(0, limit).map(shapeFile) as CloudFields[]), hasMore: rows.results.length > limit });
@@ -176,8 +194,9 @@ files.get('/uploaders', async (c) => {
   const scope = fileScope(user);
   const q = c.req.query('q')?.trim();
   const limit = Math.min(Number(c.req.query('limit') ?? 300) || 300, 500);
-  const where = ["f.status NOT IN ('deleted', 'skipped')", scope.sql];
-  const binds: unknown[] = [...scope.binds];
+  const hidden = await hiddenGroupScope(c.env, user.email);
+  const where = ["f.status NOT IN ('deleted', 'skipped')", scope.sql, hidden.sql];
+  const binds: unknown[] = [...scope.binds, ...hidden.binds];
   if (q) {
     where.push('(instr(lower(u.alias), lower(?)) > 0 OR instr(lower(u.display_name), lower(?)) > 0)');
     binds.push(q, q);

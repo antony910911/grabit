@@ -432,6 +432,38 @@ try {
   check('改外觀不會清掉群組排列', JSON.stringify((await api('/api/me')).body.prefs.groupOrder) === JSON.stringify(['Cgroup2', 'Cgroup1']));
   check('群組排列格式錯誤會被拒絕', (await api('/api/me/prefs', { method: 'PUT', body: JSON.stringify({ hiddenGroups: 'x' }) })).status === 400);
   await api('/api/me/prefs', { method: 'PUT', body: JSON.stringify({ groupOrder: [], hiddenGroups: [], fontSize: 'md' }) });
+  // 隱藏群組時，檔案也跟著隱藏（清單、總覽數字、上傳者數字），直接篩選那個群組或資料夾檢視時例外
+  {
+    const before = (await api('/api/files?limit=200')).body.items;
+    const statsBefore = (await api('/api/stats')).body;
+    const inG1 = before.filter((f) => f.group_id === 'Cgroup1');
+    await api('/api/me/prefs', { method: 'PUT', body: JSON.stringify({ hiddenGroups: ['Cgroup1'] }) });
+    const after = (await api('/api/files?limit=200')).body.items;
+    const statsAfter = (await api('/api/stats')).body;
+    check('隱藏群組後，那個群組的檔案也不會出現在清單', inG1.length > 0 && after.length === before.length - inG1.length && after.every((f) => f.group_id !== 'Cgroup1'), JSON.stringify([before.length, inG1.length, after.length]));
+    check('總覽與分頁的數字也不算隱藏的群組', statsAfter.archived === statsBefore.archived - inG1.filter((f) => f.status === 'done').length && statsAfter.recent.every((f) => !inG1.some((x) => x.id === f.id)), JSON.stringify([statsBefore.archived, statsAfter.archived]));
+    check('直接篩選隱藏的群組還是看得到', (await api('/api/files?limit=200&group=Cgroup1')).body.items.length === inG1.length);
+    check('資料夾檢視（showHidden）照實顯示', (await api('/api/files?limit=200&showHidden=1')).body.items.length === before.length);
+    await api('/api/me/prefs', { method: 'PUT', body: JSON.stringify({ hiddenGroups: [] }) });
+    check('取消隱藏後恢復', (await api('/api/files?limit=200')).body.items.length === before.length);
+  }
+  // 清單排序
+  {
+    const names = (await api('/api/files?limit=200&sort=name&dir=asc')).body.items.map((f) => (f.stored_name ?? f.original_name).toLowerCase());
+    check('依名稱排序（由小到大）', names.every((n, i) => i === 0 || names[i - 1] <= n), JSON.stringify(names));
+    const namesDesc = (await api('/api/files?limit=200&sort=name&dir=desc')).body.items.map((f) => (f.stored_name ?? f.original_name).toLowerCase());
+    check('再點一下反過來（由大到小）', JSON.stringify(namesDesc) === JSON.stringify([...names].reverse()) || namesDesc.every((n, i) => i === 0 || namesDesc[i - 1] >= n));
+    const sizes = (await api('/api/files?limit=200&sort=size')).body.items.map((f) => f.size);
+    const firstNull = sizes.indexOf(null);
+    check('依大小排序（大的在前、沒有大小的排最後）', sizes.every((v, i) => i === 0 || v === null || (sizes[i - 1] !== null && sizes[i - 1] >= v)) && (firstNull === -1 || sizes.slice(firstNull).every((v) => v === null)), JSON.stringify(sizes));
+    const types = (await api('/api/files?limit=200&sort=type')).body.items.map((f) => (f.ext || '').toLowerCase()).filter(Boolean);
+    check('依類型排序', types.every((t, i) => i === 0 || types[i - 1] <= t), JSON.stringify(types));
+    const ups = (await api('/api/files?limit=200&sort=uploader')).body.items.map((f) => f.uploader_name?.toLowerCase() ?? null);
+    const nn = ups.filter((u) => u !== null && u !== '');
+    check('依上傳者排序（沒有上傳者的排最後）', nn.every((u, i) => i === 0 || nn[i - 1] <= u) && ups.slice(nn.length).every((u) => !u), JSON.stringify(ups));
+    const byTime = (await api('/api/files?limit=200')).body.items.map((f) => f.id);
+    check('不認得的排序方式退回依時間', JSON.stringify((await api('/api/files?limit=200&sort=1;DROP')).body.items.map((f) => f.id)) === JSON.stringify(byTime));
+  }
   const pubSite = (await api('/api/settings')).body.publicSite;
   check('系統設定提供要貼到 Google 的網址', pubSite.homeUrl.endsWith('/about') && pubSite.privacyUrl.endsWith('/privacy') && pubSite.termsUrl.endsWith('/terms') && pubSite.verification === 'google1a2b3c4d5e.html', JSON.stringify(pubSite));
 
