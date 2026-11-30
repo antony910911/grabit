@@ -22,6 +22,18 @@
 
 檔案欄位：`id, name, ext, mime_type, size, source_id, source_name, folder_path, received_at, updated_at, version_label, summary`。不回傳永久公開連結。
 
+## 附件分享
+
+成員在其他工具（例如 Mothership 的卡片）掛上檔案時，可以替「這一個檔案」開一張分享憑證，交給看得到那張卡片的人。拿到憑證的人不需要 GrabIt 帳號，但只能開這一個檔案。
+
+| 方法 | 路徑 | 需要金鑰 | 說明 |
+| --- | --- | --- | --- |
+| POST | `/files/:id/share` | 是 | body `{ label }`，回傳 `{ share: "gbs_…" }`（只給這一次，資料庫只存雜湊）。自己要看得到這個檔案。 |
+| POST | `/shared/access` | 否 | body `{ share, inline }`，回傳 `{ url, expires_at, name }`，網址 5 分鐘有效。 |
+| POST | `/shared/revoke` | 否 | body `{ share }`，撤銷這張憑證（附件從卡片移除時呼叫）。 |
+
+憑證在以下情況立刻失效（已發出的下載網址也一樣）：被撤銷、分享的人被移出成員、分享的人自己已經看不到這個檔案。成員可以在「個人設定 → 分享出去的附件」看到並撤銷自己的分享，管理員看得到全部。
+
 ## 錯誤
 
 回傳 `{ error, message }`：

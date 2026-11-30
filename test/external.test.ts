@@ -113,3 +113,49 @@ describe('短效下載網址', () => {
     expect((await call('/me', token)).status).toBe(401);
   });
 });
+
+describe('附件分享憑證', () => {
+  const share = async (token: string, id: number) => (await call(`/files/${id}/share`, token, { method: 'POST', body: JSON.stringify({ label: 'Mothership 卡片' }) })).json() as Promise<{ share?: string }>;
+  const open = (body: unknown) => call('/shared/access', undefined, { method: 'POST', body: JSON.stringify(body) });
+
+  it('不需要金鑰就能開被分享的那一個檔案', async () => {
+    const { share: s } = await share(viewerToken, 1);
+    expect(s).toMatch(/^gbs_/);
+    const r = await open({ share: s, inline: true });
+    expect(r.status).toBe(200);
+    expect(r.headers.get('Access-Control-Allow-Origin')).toBe('*');
+    const { url } = (await r.json()) as { url: string };
+    const dl = await app.request(url, {}, env);
+    expect(dl.status).toBe(200);
+    expect(await dl.text()).toBe('data');
+    // 把網址改成別的檔案：簽章不符
+    expect((await app.request(url.replace('/dl/1?', '/dl/2?'), {}, env)).status).toBe(403);
+  });
+  it('只能分享自己看得到的檔案', async () => {
+    expect((await call('/files/2/share', viewerToken, { method: 'POST' })).status).toBe(404);
+  });
+  it('錯誤的憑證：400／404', async () => {
+    expect((await open({ share: 'nope' })).status).toBe(400);
+    expect((await open({ share: 'gbs_doesnotexist' })).status).toBe(404);
+  });
+  it('撤銷後，憑證和已發出的網址都立刻失效', async () => {
+    const { share: s } = await share(viewerToken, 1);
+    const { url } = (await (await open({ share: s })).json()) as { url: string };
+    expect((await call('/shared/revoke', undefined, { method: 'POST', body: JSON.stringify({ share: s }) })).status).toBe(200);
+    expect((await open({ share: s })).status).toBe(404);
+    expect((await app.request(url, {}, env)).status).toBe(403);
+  });
+  it('分享的人失去群組權限或被移除：憑證失效', async () => {
+    await env.DB.prepare("INSERT INTO users (email, role) VALUES ('sharer@x.org', 'viewer')").run();
+    await env.DB.prepare("INSERT INTO user_groups (email, group_id) VALUES ('sharer@x.org', 'g1')").run();
+    const { token } = await createToken(env, 'sharer@x.org', 'x');
+    const { share: s } = await share(token, 1);
+    expect((await open({ share: s })).status).toBe(200);
+    await env.DB.prepare("DELETE FROM user_groups WHERE email = 'sharer@x.org'").run();
+    expect((await open({ share: s })).status).toBe(404);
+    await env.DB.prepare("INSERT INTO user_groups (email, group_id) VALUES ('sharer@x.org', 'g1')").run();
+    expect((await open({ share: s })).status).toBe(200);
+    await env.DB.prepare("DELETE FROM users WHERE email = 'sharer@x.org'").run();
+    expect((await open({ share: s })).status).toBe(404);
+  });
+});
