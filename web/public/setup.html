@@ -220,9 +220,10 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 40px 0; }
     <li><a href="#s8">8. 第一次登入、連接雲端硬碟</a></li>
     <li><a href="#s9">9. 把 Bot 拉進群組試試看</a></li>
     <li><a href="#s10">10.（選用）邀請成員</a></li>
-    <li><a href="#s11">11. AI 讀內容分類（免費）</a></li>
-    <li><a href="#s12">12. 之後怎麼更新</a></li>
-    <li><a href="#s13">13.（進階）請 Claude 幫你改</a></li>
+    <li><a href="#s11">11.（選用）連接 Mothership</a></li>
+    <li><a href="#s12">12. AI 讀內容分類（免費）</a></li>
+    <li><a href="#s13">13. 之後怎麼更新</a></li>
+    <li><a href="#s14">14.（進階）請 Claude 幫你改</a></li>
     <li><a href="#help">卡住了怎麼辦</a></li>
   </ol>
 </nav>
@@ -249,7 +250,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 40px 0; }
     </tbody>
   </table>
   </div>
-  <p style="margin-bottom: 0;">原作者只提供程式碼，<b>看不到</b>你的檔案、成員或任何設定，也不會收到你的資料。你們兩份 GrabIt 唯一的關聯是第 12 步的「更新」：你按更新時，會去原作者<b>公開</b>的程式碼倉庫下載新版程式碼，就這樣。</p>
+  <p style="margin-bottom: 0;">原作者只提供程式碼，<b>看不到</b>你的檔案、成員或任何設定，也不會收到你的資料。你們兩份 GrabIt 唯一的關聯是第 13 步的「更新」：你按更新時，會去原作者<b>公開</b>的程式碼倉庫下載新版程式碼，就這樣。</p>
 </div>
 <div class="card">
   <b>開始前準備好</b>
@@ -444,7 +445,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 40px 0; }
   </div>
 </div></div>
 <div class="step"><div class="num">3</div><div class="body"><p>全部加好後按 <span class="btn">Deploy</span>（部署，有的畫面叫 Save）。Cloudflare 會用新的設定重新上線，大約 10 秒。</p>
-  <div class="note tip"><b>為什麼不直接改程式碼？</b>存在 Cloudflare 的設定裡，之後更新到新版（第 12 步）不會被蓋掉，也不會被別人在 GitHub 上看到。</div>
+  <div class="note tip"><b>為什麼不直接改程式碼？</b>存在 Cloudflare 的設定裡，之後更新到新版（第 13 步）不會被蓋掉，也不會被別人在 GitHub 上看到。</div>
 </div></div>
 <div class="step"><div class="num">4</div><div class="body"><p>回到你的 GrabIt 網址，重新整理頁面。</p></div></div>
 <div class="pair">
@@ -521,7 +522,29 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 40px 0; }
   <figcaption><b>成員與權限</b>每個人看得到哪些群組、能做什麼，這一頁一次看清楚。移除成員後，他會立刻被登出。</figcaption></figure>
 
 <!-- ============ 11 ============ -->
-<h2 id="s11"><span class="part-head">11. AI 讀內容分類 <span class="tag">免費・已經開著</span></span></h2>
+<h2 id="s11"><span class="part-head">11. 連接 Mothership <span class="tag opt">選用</span></span></h2>
+<p>如果你也有用 <a href="https://antony910911.github.io/program_manager/setup.html#s13" target="_blank" rel="noopener">Mothership</a>（看板式的工作管理 App），可以讓它直接找 GrabIt 裡的檔案，掛到卡片上當附件，不用下載再上傳。</p>
+<div class="step"><div class="num">1</div><div class="body"><p>在 GrabIt 點左下角你的名字（<span class="btn">個人設定</span>），找到 <b>外部連線金鑰（Mothership）</b>，按 <span class="btn">產生新金鑰</span>，再按 <span class="btn">複製</span>。金鑰是 <code>gbt_</code> 開頭的一串字。</p>
+  <div class="note warn"><b>金鑰只會顯示這一次</b>關掉就看不到了。忘了複製也沒關係，撤銷舊的、再產生一把就好。</div>
+</div></div>
+<div class="step"><div class="num">2</div><div class="body"><p>到 Mothership 的 <span class="btn">設定</span> → <span class="btn">和其他 App 連動</span> → <span class="btn">Grabit</span>，貼上你的 GrabIt 網址和金鑰，按 <span class="btn">連接</span>。詳細畫面請看 <a href="https://antony910911.github.io/program_manager/setup.html#s13" target="_blank" rel="noopener">Mothership 教學的第 13 步</a>。</p></div></div>
+<div class="note see"><b>金鑰能做什麼</b>
+  <ul class="plain">
+    <li><b>只能看</b>：查詢、開啟檔案。不能搬移、改名或刪除。</li>
+    <li><b>跟你的權限一樣</b>：你在 GrabIt 看不到的群組，透過金鑰也看不到。每個人要用自己的金鑰。</li>
+    <li><b>隨時可以收回</b>：在同一個地方按 <span class="btn">撤銷</span>，用這把金鑰的 Mothership 會立刻連不上。也看得到每把金鑰最近一次什麼時候被用過。</li>
+  </ul>
+</div>
+
+<h3 id="s11-shares">分享出去的附件</h3>
+<p>把 GrabIt 的檔案掛到 Mothership 卡片上之後，<b>看得到那張卡片的人</b>（例如共用專案的同事）都能打開這<b>一個</b>檔案，就算他們沒有 GrabIt 帳號也可以。他們看不到其他檔案。</p>
+<ul class="plain">
+  <li>在 GrabIt 的 <span class="btn">個人設定</span> → <b>分享出去的附件</b>，可以看到你分享了哪些檔案，按 <span class="btn">撤銷</span> 就打不開了。管理員在這裡看得到所有人分享的附件。</li>
+  <li>附件從卡片上移除、分享的人被移出成員、或他自己已經看不到這個檔案時，分享會<b>自動失效</b>，不用另外處理。</li>
+</ul>
+
+<!-- ============ 12 ============ -->
+<h2 id="s12"><span class="part-head">12. AI 讀內容分類 <span class="tag">免費・已經開著</span></span></h2>
 <p>GrabIt 預設用 <b>Cloudflare 的 Workers AI</b> 讀檔案內容：產生摘要和標籤，檔名規則判斷不了的檔案，AI 會建議該放哪個資料夾。它跑在你自己的 Cloudflare 帳號裡，<b>不用申請金鑰、不用付費</b>，第 3 步部署好就已經開著了。</p>
 <ul class="plain">
   <li><b>免費額度</b>：每天大約可以分析 50～100 份文件（文件越長用得越多）。用完就暫停到隔天早上 8 點（台灣時間），檔案照常歸檔，沒分析到的之後自動補做。<b>不會自動改用付費模型。</b></li>
@@ -532,7 +555,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 40px 0; }
 </ul>
 <div class="note tip"><b>想調整？</b>到 GrabIt 的 <span class="btn">設定</span> → <span class="btn">一般</span> → <b>AI 文件判讀</b>：可以改每日上限、信心門檻、要不要自動改檔名，或整個關掉。某個群組不想讓 AI 讀，就在那個群組的設定把「AI 判讀內容」關掉。舊的檔案也可以在這裡按「開始」補做分析。</div>
 
-<h3 id="s11-gemini">（選用）改用 Gemini 免費版</h3>
+<h3 id="s12-gemini">（選用）改用 Gemini 免費版</h3>
 <p>Gemini 可以直接讀 PDF 和照片，判斷通常更準，也是免費的。但要注意：<b>Gemini 免費版會用你送出去的內容來改善 Google 的產品</b>，所以 GrabIt 預設只會把「你勾選允許的群組」的檔案送過去。</p>
 <div class="step"><div class="num">1</div><div class="body"><p>打開 <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio 的 API 金鑰頁</a>，用你的 Gmail 登入，按 <span class="btn">Create API key</span>（建立 API 金鑰），選一個<b>沒有開啟付款（Billing）</b>的專案，複製金鑰。</p>
   <div class="note warn"><b>不要開啟 Billing</b>專案開了付款，超過免費額度就會開始收費。沒開的話，額度用完只會暫停。</div>
@@ -543,17 +566,17 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 40px 0; }
 <div class="step"><div class="num">4</div><div class="body"><p>到 <span class="btn">群組</span>，對<b>可以送出去的群組</b>按 <span class="btn">設定</span>，打開「允許送交外部 AI（Gemini 免費版）」。公司機密、個資的群組請不要打開。</p></div></div>
 <div class="note tip"><b>Claude（付費）</b>如果你有 Anthropic 的 API 金鑰，也可以設定 <code>ANTHROPIC_API_KEY</code>，改用 Claude 判讀（依用量付費），還可以用「問 AI」一句話查檔案。</div>
 
-<!-- ============ 12 ============ -->
-<h2 id="s12"><span class="part-head">12. 之後怎麼更新到新版 <span class="tag">約 3 分鐘</span></span></h2>
+<!-- ============ 13 ============ -->
+<h2 id="s13"><span class="part-head">13. 之後怎麼更新到新版 <span class="tag">約 3 分鐘</span></span></h2>
 <p>原作者加了新功能，你的 GrabIt <b>不會自動跟著變</b>（因為是你自己的一份）。想更新的時候：</p>
 <div class="step"><div class="num">1</div><div class="body"><p>登入 GitHub，打開你自己的 <b>grabit</b> 倉庫，點上面的 <span class="btn">Actions</span> 分頁。</p></div></div>
 <div class="step"><div class="num">2</div><div class="body"><p>左邊點 <b>更新 GrabIt 到最新版</b>，右邊按 <span class="btn">Run workflow</span>，再按跳出來的綠色 <span class="btn">Run workflow</span>。</p></div></div>
 <div class="step"><div class="num">3</div><div class="body"><p>等它出現<b>綠色勾勾 ✅</b>（約 1 分鐘）。接著 Cloudflare 會自動重新部署（約 3 分鐘，可以在 Cloudflare 的 grabit → <span class="btn">Deployments</span> 看進度），然後重新整理 GrabIt 就是新版了。</p></div></div>
 <div class="note tip"><b>你的資料不會受影響</b>更新只會換掉程式碼。檔案在你的雲端硬碟、清單和設定在你的 Cloudflare 資料庫，鑰匙在 Cloudflare 的設定裡，都不會被動到；新版需要的資料表變更會在部署時自動完成。</div>
-<div class="note warn"><b>自己改過程式的話</b>更新會用原作者的新版<b>蓋掉</b>你改過的程式碼（你的資料庫 ID、Worker 名稱會保留）。改過的話，請 Claude 幫你更新（第 13 步）。</div>
+<div class="note warn"><b>自己改過程式的話</b>更新會用原作者的新版<b>蓋掉</b>你改過的程式碼（你的資料庫 ID、Worker 名稱會保留）。改過的話，請 Claude 幫你更新（第 14 步）。</div>
 
-<!-- ============ 13 ============ -->
-<h2 id="s13"><span class="part-head">13. 請 Claude 幫你改功能 <span class="tag opt">進階・選用</span></span></h2>
+<!-- ============ 14 ============ -->
+<h2 id="s14"><span class="part-head">14. 請 Claude 幫你改功能 <span class="tag opt">進階・選用</span></span></h2>
 <p>想多一個功能、換個樣子？直接用中文跟 Claude 說，它會改好<b>你自己的那一份</b>，推上 GitHub 後 Cloudflare 會自動部署。</p>
 <div class="step"><div class="num">1</div><div class="body"><p>打開 <a href="https://claude.ai/code" target="_blank" rel="noopener">claude.ai/code</a>，登入 Claude 帳號（需要付費方案），照畫面連接 GitHub，選你自己的 <b>grabit</b> 倉庫。</p></div></div>
 <div class="step"><div class="num">2</div><div class="body">
@@ -628,6 +651,11 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 40px 0; }
 <details>
   <summary>按「更新 GrabIt 到最新版」出現紅色叉叉</summary>
   <div><p>點進去看是哪一步失敗。如果訊息提到 <code>permission</code> 或 <code>403</code>：到你的 GitHub 倉庫 <span class="btn">Settings</span> → <span class="btn">Actions</span> → <span class="btn">General</span>，最下面的 <b>Workflow permissions</b> 選 <b>Read and write permissions</b>，按 <span class="btn">Save</span>，再跑一次。</p></div>
+</details>
+
+<details>
+  <summary>Mothership 說 Grabit 金鑰不對，或卡片上的 GrabIt 附件打不開</summary>
+  <div><p>到 GrabIt 的 <span class="btn">個人設定</span> 看看金鑰是不是被撤銷了，是的話照<a href="#s11">第 11 步</a>產生一把新的，貼回 Mothership。附件打不開，通常是分享的人已經看不到這個檔案（被移出群組或成員），或在 <b>分享出去的附件</b> 被撤銷了；請分享的人重新掛一次。</p></div>
 </details>
 
 <h3>把問題丟給 Claude</h3>
