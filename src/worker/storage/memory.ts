@@ -59,6 +59,10 @@ export class MemoryStorage implements StorageProvider {
     if (f) f.trashed = true;
   }
 
+  async createFolder(_path: string): Promise<void> {
+    // 記憶體版只記檔案；空資料夾由 manual_folders 表記錄
+  }
+
   async renameFolder(oldPath: string, newPath: string): Promise<void> {
     const from = joinPath(this.row.root_folder, oldPath);
     const to = joinPath(this.row.root_folder, newPath);

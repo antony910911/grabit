@@ -71,6 +71,13 @@ export async function renameFolder(env: Env, storageId: number, from: string, to
       .bind(newPrefix, oldPrefix, storageId, oldPrefix, oldPrefix)
       .run();
   }
+  // 手動建立的（可能還是空的）資料夾也跟著改；失敗不影響檔案和規則的改名
+  await env.DB.prepare(
+    'UPDATE OR REPLACE manual_folders SET path = ? || substr(path, length(?) + 1) WHERE storage_id = ? AND (path = ? OR substr(path, 1, length(?)) = ?)',
+  )
+    .bind(to, from, storageId, from, `${from}/`, `${from}/`)
+    .run()
+    .catch((e: unknown) => console.error('manual_folders 改名失敗', e));
   await env.DB.prepare('UPDATE rules SET target_path = ? || substr(target_path, length(?) + 1) WHERE target_path = ? OR substr(target_path, 1, length(?)) = ?')
     .bind(to, from, from, `${from}/`, `${from}/`)
     .run();
