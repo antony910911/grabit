@@ -68,6 +68,8 @@ export interface ArchiveOptions {
   /** 手動上傳時使用者指定的資料夾 */
   folderOverride?: string | null;
   projectOverride?: number | null;
+  /** 指定存到哪個雲端空間（外部 API 用；不指定就照來源設定或預設空間） */
+  storageOverride?: number | null;
   /** 內容重複也要保存 */
   forceKeep?: boolean;
 }
@@ -78,7 +80,7 @@ export async function archiveFile(env: Env, fileId: number, source: ContentSourc
   await env.DB.prepare("UPDATE files SET status = 'processing', attempts = attempts + 1, updated_at = datetime('now') WHERE id = ?").bind(fileId).run();
 
   const group = await getGroup(env, file.group_id);
-  const storage = await getStorage(env, group?.storage_id ?? file.storage_id);
+  const storage = await getStorage(env, opts.storageOverride ?? group?.storage_id ?? file.storage_id);
   if (!storage) throw new PermanentError('還沒有設定雲端空間，請到「雲端設定」新增');
   const provider = providerFor(env, storage);
   const rules = await listRules(env);

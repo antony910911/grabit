@@ -11,7 +11,7 @@ import { addTags, getFile, getSetting, setSetting, type FileRow } from '../db';
 import { atLeast, canSeeGroup, fileScope, loadUser, type CurrentUser } from '../permissions';
 import { ingestBuffer } from '../ingest';
 import { cleanFolderPath, type AppEnv } from './util';
-import { getStorage, providerFor } from '../storage';
+import { getStorage, providerFor, STORAGE_LABEL, storageReady, type StorageRow } from '../storage';
 import { keywordCondition, type QueryParts } from '../search';
 import { randomToken, sha256Hex } from '../auth/session';
 
@@ -226,6 +226,14 @@ external.get('/me', (c) => {
   return c.json({ email: u.email, name: u.name, role: u.role });
 });
 
+/** 可以存檔的雲端空間（不含金鑰等機密） */
+external.get('/storages', async (c) => {
+  const rows = (await c.env.DB.prepare('SELECT * FROM storages ORDER BY is_default DESC, id').all<StorageRow>()).results;
+  return c.json({
+    storages: rows.map((r) => ({ id: r.id, name: r.name, type: r.type, type_label: STORAGE_LABEL[r.type] ?? r.type, is_default: !!r.is_default, ready: storageReady(r) })),
+  });
+});
+
 /** 這位成員看得到的來源（LINE 群組） */
 external.get('/sources', async (c) => {
   const user = c.get('user');
@@ -305,7 +313,14 @@ interface SaveInput {
   folder?: string;
   tags?: string[];
   key?: string;
+  /** 存到哪個雲端空間（GET /storages 的 id）；不填就照「手動上傳」來源的設定或預設空間 */
+  storage?: number;
 }
+
+const storageIdOf = (v: unknown): number | undefined => {
+  const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() ? Number(v) : NaN;
+  return Number.isInteger(n) && n > 0 ? n : undefined;
+};
 
 function splitTags(v: unknown): string[] {
   const list = Array.isArray(v) ? v : typeof v === 'string' ? v.split(/[,，、]/) : [];
@@ -346,9 +361,10 @@ async function readSave(c: Context<ExtEnv>): Promise<SaveInput | { status: 400 |
       folder: (form.get('folder') as string | null) ?? undefined,
       tags: splitTags(form.get('tags')),
       key: (form.get('key') as string | null) ?? undefined,
+      storage: storageIdOf(form.get('storage')),
     };
   }
-  let body: { name?: unknown; mime?: unknown; content_base64?: unknown; text?: unknown; url?: unknown; folder?: unknown; tags?: unknown; key?: unknown };
+  let body: { name?: unknown; mime?: unknown; content_base64?: unknown; text?: unknown; url?: unknown; folder?: unknown; tags?: unknown; key?: unknown; storage?: unknown };
   try {
     body = (await c.req.json()) ?? {};
   } catch {
@@ -358,6 +374,7 @@ async function readSave(c: Context<ExtEnv>): Promise<SaveInput | { status: 400 |
     folder: typeof body.folder === 'string' ? body.folder : undefined,
     tags: splitTags(body.tags),
     key: typeof body.key === 'string' ? body.key : undefined,
+    storage: storageIdOf(body.storage),
   };
   const given = typeof body.name === 'string' ? body.name.trim().slice(0, 200) : '';
   const mime = typeof body.mime === 'string' ? body.mime : '';
@@ -433,6 +450,11 @@ external.post('/files', async (c) => {
       return c.json({ duplicate: true, status: prev.status, file: row });
     }
   }
+  if (input.storage) {
+    const st = await c.env.DB.prepare('SELECT * FROM storages WHERE id = ?').bind(input.storage).first<StorageRow>();
+    if (!st) return fail(c, 400, 'bad_storage', '找不到這個雲端空間');
+    if (!storageReady(st)) return fail(c, 400, 'storage_not_ready', `「${st.name}」還沒完成授權，請到 Grabit 的雲端設定重新連接`);
+  }
   const folder = input.folder?.trim();
   const r = await ingestBuffer(c.env, {
     groupId: 'upload',
@@ -446,6 +468,7 @@ external.post('/files', async (c) => {
     key,
     folder: folder ? cleanFolderPath(folder) : null,
     projectId: null,
+    storageId: input.storage ?? null,
   });
   if (!r.fileId) return fail(c, 400, 'not_accepted', '「手動上傳」來源目前停用，或設定不接收這種檔案');
   if (input.tags?.length) await addTags(c.env, r.fileId, input.tags, 'manual');

@@ -195,6 +195,22 @@ describe('外部工具存檔（POST /files）', () => {
     const m = await call('/files', editorToken, { method: 'POST', body: form });
     expect(m.status).toBe(201);
   });
+  it('可以指定存到哪個雲端空間；列出空間不含機密', async () => {
+    await env.DB.prepare("INSERT INTO storages (id, type, name, secret) VALUES (10, 'demo', '第二個空間', '{\"refresh_token\":\"secret!\"}'), (11, 'gdrive', '沒授權的 Drive', '{}')").run();
+    const list = await call('/storages', editorToken);
+    const txt = await list.text();
+    expect(txt).not.toContain('secret!');
+    const j = JSON.parse(txt) as { storages: { id: number; name: string; ready: boolean }[] };
+    expect(j.storages.map((x) => x.id)).toEqual(expect.arrayContaining([9, 10, 11]));
+    expect(j.storages.find((x) => x.id === 11)!.ready).toBe(false);
+    const r = await save(editorToken, { name: 'to-second.md', text: 'x', storage: 10 });
+    expect(r.status).toBe(201);
+    const id = ((await r.json()) as { file: { id: number } }).file.id;
+    const row = await env.DB.prepare('SELECT storage_id FROM files WHERE id = ?').bind(id).first<{ storage_id: number }>();
+    expect(row!.storage_id).toBe(10);
+    expect((await save(editorToken, { name: 'x.md', text: 'x', storage: 999 })).status).toBe(400);
+    expect(((await (await save(editorToken, { name: 'x.md', text: 'x', storage: 11 })).json()) as { error: string }).error).toBe('storage_not_ready');
+  });
   it('缺內容、錯誤 base64、非 https 網址：400', async () => {
     expect((await save(editorToken, { name: 'a.md' })).status).toBe(400);
     expect((await save(editorToken, { text: 'x' })).status).toBe(400);
