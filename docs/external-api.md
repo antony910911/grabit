@@ -14,6 +14,7 @@
 | 方法與路徑 | 說明 |
 |---|---|
 | `GET /ext/v1/me` | 金鑰對應的成員：`{ email, name, role }` |
+| `GET /ext/v1/storages` | 可以存檔的雲端空間（不含金鑰）：`{ storages: [{ id, name, type, type_label, is_default, ready }] }`。`ready` 為 false 表示還沒完成授權 |
 | `GET /ext/v1/sources` | 看得到的來源（LINE 群組）：`{ sources: [{ id, name, file_count }] }` |
 | `GET /ext/v1/files?q=&source=&limit=&offset=` | 查詢檔案，最新的在前（`limit` 最多 100）：`{ files: [...], next_offset }` |
 | `GET /ext/v1/files/:id` | 一個檔案的資料 |
@@ -30,12 +31,14 @@
 
 | 格式 | 欄位 |
 |---|---|
-| `multipart/form-data` | `file`（必填）、`name`、`folder`、`tags`（逗號分隔）、`key` |
+| `multipart/form-data` | `file`（必填）、`name`、`folder`、`tags`（逗號分隔）、`key`、`storage` |
 | JSON：文字 | `{ "name": "Smith 2024.md", "text": "…" }`（`name` 要含副檔名） |
 | JSON：Base64 | `{ "name": "paper.pdf", "mime": "application/pdf", "content_base64": "…" }` |
 | JSON：網址 | `{ "url": "https://…/paper.pdf", "name": "選填" }`：由 GrabIt 代為下載（只接受 https），適合瀏覽器因 CORS 拿不到的開放取用 PDF。檔名是 `.pdf` 但下載到的不是 PDF（例如登入頁）時回 502 `not_pdf`，不會存 |
 
-JSON 也可以帶 `folder`（指定資料夾，不給就照規則）、`tags`（陣列或逗號分隔字串）、`key`。
+JSON 也可以帶 `folder`（指定資料夾，不給就照規則）、`tags`（陣列或逗號分隔字串）、`key`、`storage`。
+
+- `storage`：存到哪個雲端空間（`GET /storages` 的 `id`）。不給就照「手動上傳」來源設定的空間，沒設定就用預設空間。找不到這個空間回 400 `bad_storage`；空間還沒完成授權回 400 `storage_not_ready`。
 
 - `key`：呼叫端自己的識別（例如 `doi:10.1234/abc`）。同一位成員用同一個 `key` 重送時，不會再存一次，直接回傳原本的檔案與 `duplicate: true`。
 - 成功回 201：`{ duplicate: false, status, error, file: { id, name, … } }`；`status` 是 `done` 表示已歸檔完成。

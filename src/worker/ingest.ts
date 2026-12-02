@@ -18,6 +18,8 @@ export interface IngestInput {
   key: string; // 唯一鍵，避免重複處理
   folder?: string | null;
   projectId?: number | null;
+  /** 指定雲端空間 id（外部 API 用） */
+  storageId?: number | null;
 }
 
 async function ensureSource(env: Env, id: string, type: string, name: string) {
@@ -45,6 +47,7 @@ export async function ingestBuffer(env: Env, input: IngestInput): Promise<{ file
     archiveFile(env, fileId, async () => ({ body: input.data, length: input.data.byteLength, mime: input.mime || 'application/octet-stream' }), {
       folderOverride: input.folder,
       projectOverride: input.projectId,
+      storageOverride: input.storageId ?? null,
     }),
   );
   return { fileId, outcome };
