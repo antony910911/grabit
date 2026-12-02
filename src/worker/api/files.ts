@@ -603,7 +603,63 @@ files.get('/folders', async (c) => {
   )
     .bind(...scope.binds, ...(storageId ? [storageId] : []))
     .all<{ storage_id: number; path: string; count: number; bytes: number }>();
-  return c.json({ items: r.results });
+  // 手動建立的資料夾：還沒有檔案也要列出來。
+  // 讀不到（例如資料庫還沒更新）時照舊只列有檔案的資料夾，不讓整個資料夾頁出錯
+  const manual = await c.env.DB.prepare(`SELECT storage_id, path FROM manual_folders ${storageId ? 'WHERE storage_id = ?' : ''} ORDER BY path`)
+    .bind(...(storageId ? [storageId] : []))
+    .all<{ storage_id: number; path: string }>()
+    .catch((e: unknown) => {
+      console.error('manual_folders 讀取失敗', e);
+      return { results: [] as { storage_id: number; path: string }[] };
+    });
+  const seen = new Set(r.results.map((x) => `${x.storage_id}:${x.path}`));
+  const items: { storage_id: number; path: string; count: number; bytes: number; manual?: 1 }[] = r.results;
+  for (const m of manual.results) if (!seen.has(`${m.storage_id}:${m.path}`)) items.push({ ...m, count: 0, bytes: 0, manual: 1 });
+  items.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  return c.json({ items });
+});
+
+/** 手動建立資料夾（在雲端上真的建立，空的也會顯示在 GrabIt） */
+files.post('/folders', async (c) => {
+  const user = need(c, 'editor');
+  const b = await readJson<{ storageId: number; path: string }>(c);
+  const path = cleanFolderPath(b.path ?? '');
+  if (path.split('/').some((s) => s.length > 100) || path.length > 400) throw bad('資料夾名稱太長');
+  if (path === DUPLICATE_FOLDER || path.startsWith(`${DUPLICATE_FOLDER}/`)) throw bad('這是系統使用的資料夾名稱');
+  // 不用 getStorage：它找不到時會退回預設空間，這裡要建在指定的那一個
+  const storage = await c.env.DB.prepare('SELECT * FROM storages WHERE id = ?').bind(Number(b.storageId) || 0).first<StorageRow>();
+  if (!storage) throw bad('找不到雲端空間');
+  try {
+    await providerFor(c.env, storage).createFolder(path);
+  } catch (e) {
+    throw bad(`雲端上建立資料夾失敗：${(e as Error).message}`);
+  }
+  try {
+    await c.env.DB.prepare('INSERT OR IGNORE INTO manual_folders (storage_id, path, created_by) VALUES (?, ?, ?)').bind(storage.id, path, user.email).run();
+  } catch (e) {
+    console.error('manual_folders 寫入失敗', e);
+    throw bad('雲端上已經建立資料夾，但 GrabIt 的資料庫還沒更新，暫時無法顯示空資料夾。請到 Cloudflare 重新部署一次（會自動更新資料庫）。');
+  }
+  await log(c.env, 'info', 'folder', `${user.email} 在「${storage.name}」建立資料夾「${path}」`);
+  return c.json({ ok: true, path });
+});
+
+/** 把手動建立、而且還是空的資料夾從清單移除（雲端上的空資料夾保留，不會刪除任何東西） */
+files.post('/folders/remove', async (c) => {
+  const user = need(c, 'editor');
+  const b = await readJson<{ storageId: number; path: string }>(c);
+  const path = cleanFolderPath(b.path ?? '');
+  const storageId = Number(b.storageId);
+  const hasFiles = await c.env.DB.prepare("SELECT 1 FROM files WHERE storage_id = ? AND status IN ('done', 'pending', 'processing') AND (folder_path = ? OR substr(folder_path, 1, length(?)) = ?) LIMIT 1")
+    .bind(storageId, path, `${path}/`, `${path}/`)
+    .first();
+  if (hasFiles) throw bad('資料夾裡還有檔案，不能移除');
+  const r = await c.env.DB.prepare('DELETE FROM manual_folders WHERE storage_id = ? AND (path = ? OR substr(path, 1, length(?)) = ?)')
+    .bind(storageId, path, `${path}/`, `${path}/`)
+    .run();
+  if (!r.meta.changes) throw bad('這不是手動建立的資料夾');
+  await log(c.env, 'info', 'folder', `${user.email} 從清單移除空資料夾「${path}」`);
+  return c.json({ ok: true, removed: r.meta.changes });
 });
 
 files.post('/folders/rename', async (c) => {

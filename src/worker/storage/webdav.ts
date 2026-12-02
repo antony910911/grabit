@@ -110,6 +110,10 @@ export class WebDav implements StorageProvider {
     await this.moveTo(ref, target.path);
   }
 
+  async createFolder(path: string): Promise<void> {
+    await this.ensureDir(joinPath(this.row.root_folder, path));
+  }
+
   async renameFolder(oldPath: string, newPath: string): Promise<void> {
     const to = joinPath(this.row.root_folder, newPath);
     await this.ensureDir(parentAndName(to).parent);
