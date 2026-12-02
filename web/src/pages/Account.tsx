@@ -178,7 +178,7 @@ interface TokenItem {
   last_used: string | null;
 }
 
-/** 外部連線金鑰：讓 Mothership 等工具用你的權限唯讀查詢、開啟檔案 */
+/** 外部連線金鑰：讓 Mothership、Research Canvas 等工具用你的權限查詢、開啟、存入檔案 */
 function ApiTokens() {
   const toast = useToast();
   const [items, setItems] = useState<TokenItem[] | null>(null);
@@ -207,21 +207,21 @@ function ApiTokens() {
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(fresh);
-      toast('已複製，到 Mothership 的「設定 → 和其他 App 連動 → Grabit」貼上');
+      toast('已複製，到 Mothership 或 Research Canvas 的設定裡貼上');
     } catch {
       toast('無法自動複製，請手動選取後複製', 'error');
     }
   };
   return (
     <section className="card card-pad">
-      <h2>外部連線金鑰（Mothership）</h2>
+      <h2>外部連線金鑰（Mothership、Research Canvas）</h2>
       <p className="muted small" style={{ margin: '4px 0 12px' }}>
-        讓 Mothership 用<b>你的權限</b>查詢、開啟 GrabIt 的檔案（只能看，不能搬移或刪除）。你看不到的群組，透過金鑰也看不到。
+        讓 Mothership、Research Canvas 用<b>你的權限</b>查詢、開啟 GrabIt 的檔案，也能存入新檔案（要編輯者以上；不能搬移、改名或刪除既有檔案）。你看不到的群組，透過金鑰也看不到。
       </p>
       {fresh && (
         <div className="notice info" style={{ marginBottom: 12, flexDirection: 'column', alignItems: 'stretch' }}>
           <p className="small" style={{ margin: '0 0 8px' }}>
-            這是你的新金鑰，<b>只會顯示這一次</b>。複製後到 Mothership 的「設定 → 和其他 App 連動 → Grabit」貼上。
+            這是你的新金鑰，<b>只會顯示這一次</b>。複製後貼到 Mothership 的「設定 → 和其他 App 連動 → Grabit」，或 Research Canvas 的「設定 → Grabit」。
           </p>
           <div className="row">
             <input className="mono" readOnly value={fresh} onFocus={(e) => e.target.select()} style={{ flex: 1, minWidth: 0 }} />

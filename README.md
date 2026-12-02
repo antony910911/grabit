@@ -41,7 +41,7 @@
 | 個人外觀 | 每個人在「個人設定」選跟隨系統／淺色／深色，以及 6 種主題色（靛藍、湖水、森林、陶土、梅紫、石墨）；存在帳號上，換裝置登入也會保留 |
 | 一致的版面 | 每一頁內容寬度相同（桌面最寬 1180px），切換頁面不會跳動 |
 | 外部整合 | 歸檔、搬移、刪除時呼叫你設定的 Webhook（HMAC 簽章），可串接 Folio、ProjectDeck 等系統 |
-| 外部連線金鑰 | 每位成員在「個人設定」產生自己的唯讀金鑰，給 Mothership 等工具查詢、開啟檔案（權限跟自己在 GrabIt 一樣、可隨時撤銷）；API 說明見 [docs/external-api.md](docs/external-api.md) |
+| 外部連線金鑰 | 每位成員在「個人設定」產生自己的金鑰，給 Mothership、Research Canvas 等工具查詢、開啟檔案，或存入新檔案（權限跟自己在 GrabIt 一樣、可隨時撤銷）；API 說明見 [docs/external-api.md](docs/external-api.md) |
 
 ### 選單與權限
 

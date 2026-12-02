@@ -159,3 +159,46 @@ describe('附件分享憑證', () => {
     expect((await open({ share: s })).status).toBe(404);
   });
 });
+
+describe('外部工具存檔（POST /files）', () => {
+  let editorToken = '';
+  beforeAll(async () => {
+    await env.DB.prepare("INSERT INTO users (email, role, all_groups) VALUES ('editor@x.org', 'editor', 0)").run();
+    await env.DB.prepare("INSERT OR IGNORE INTO groups (id, source_type, name, configured) VALUES ('upload', 'upload', '手動上傳', 1)").run();
+    await env.DB.prepare("INSERT OR IGNORE INTO user_groups (email, group_id) VALUES ('editor@x.org', 'upload')").run();
+    await env.DB.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('default_storage_id', '9')").run();
+    editorToken = (await createToken(env, 'editor@x.org', 'Research Canvas')).token;
+  });
+  const save = (token: string, body: unknown) =>
+    call('/files', token, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+
+  it('檢視者不能存檔', async () => {
+    expect((await save(viewerToken, { name: 'a.md', text: 'x' })).status).toBe(403);
+  });
+  it('text 存成檔案，帶標籤；同一個 key 重送不會重複', async () => {
+    const r = await save(editorToken, { name: 'Smith 2024.md', text: '# 標題\n內容', tags: ['Research Canvas', '文獻'], key: 'doi:10.1/x' });
+    expect(r.status).toBe(201);
+    const j = (await r.json()) as { duplicate: boolean; status: string; file: { id: number; name: string } };
+    expect(j.duplicate).toBe(false);
+    expect(j.status).toBe('done');
+    expect(j.file.id).toBeGreaterThan(0);
+    const tags = await env.DB.prepare('SELECT t.name FROM file_tags ft JOIN tags t ON t.id = ft.tag_id WHERE ft.file_id = ? ORDER BY t.name').bind(j.file.id).all<{ name: string }>();
+    expect(tags.results.map((t) => t.name).sort()).toEqual(['Research Canvas', '文獻'].sort());
+    const again = (await (await save(editorToken, { name: 'Smith 2024.md', text: '不同內容', key: 'doi:10.1/x' })).json()) as { duplicate: boolean; file: { id: number } };
+    expect(again).toMatchObject({ duplicate: true, file: { id: j.file.id } });
+  });
+  it('content_base64 與 multipart 都可以', async () => {
+    const b = await save(editorToken, { name: 'paper.pdf', mime: 'application/pdf', content_base64: btoa('%PDF-1.4 test') });
+    expect(b.status).toBe(201);
+    const form = new FormData();
+    form.set('file', new File(['hello'], 'note.txt', { type: 'text/plain' }));
+    const m = await call('/files', editorToken, { method: 'POST', body: form });
+    expect(m.status).toBe(201);
+  });
+  it('缺內容、錯誤 base64、非 https 網址：400', async () => {
+    expect((await save(editorToken, { name: 'a.md' })).status).toBe(400);
+    expect((await save(editorToken, { text: 'x' })).status).toBe(400);
+    expect((await save(editorToken, { name: 'a.pdf', content_base64: '###' })).status).toBe(400);
+    expect((await save(editorToken, { url: 'http://example.org/a.pdf' })).status).toBe(400);
+  });
+});

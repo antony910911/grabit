@@ -1,6 +1,6 @@
-# 對外唯讀 API（/ext/v1）
+# 對外 API（/ext/v1）
 
-給 Mothership 等其他工具用：以「某位成員的身分」唯讀查詢、開啟 GrabIt 的檔案。GrabIt 不會反過來呼叫對方、不寫入對方的資料，LINE 端完全不變。
+給 Mothership、Research Canvas 等其他工具用：以「某位成員的身分」查詢、開啟 GrabIt 的檔案，也可以存入新檔案（等同網頁的手動上傳）。不能搬移、改名或刪除既有檔案。GrabIt 不會反過來呼叫對方、不寫入對方的資料，LINE 端完全不變。
 
 ## 金鑰
 
@@ -21,6 +21,25 @@
 | `GET /ext/v1/dl/:id?t=&x=&i=&s=` | 下載（網址自帶 HMAC 簽章，不需要 Authorization；下載時會再檢查金鑰與權限） |
 
 檔案欄位：`id, name, ext, mime_type, size, source_id, source_name, folder_path, received_at, updated_at, version_label, summary`。不回傳永久公開連結。
+
+## 存入新檔案
+
+`POST /ext/v1/files`：存一個新檔案，等同網頁的「手動上傳」（來源是「手動上傳」，照規則歸檔、可被 AI 分類）。金鑰的成員要是**編輯者以上**，檢視者會得到 403。單檔上限 50MB。
+
+內容四選一：
+
+| 格式 | 欄位 |
+|---|---|
+| `multipart/form-data` | `file`（必填）、`name`、`folder`、`tags`（逗號分隔）、`key` |
+| JSON：文字 | `{ "name": "Smith 2024.md", "text": "…" }`（`name` 要含副檔名） |
+| JSON：Base64 | `{ "name": "paper.pdf", "mime": "application/pdf", "content_base64": "…" }` |
+| JSON：網址 | `{ "url": "https://…/paper.pdf", "name": "選填" }`：由 GrabIt 代為下載（只接受 https），適合瀏覽器因 CORS 拿不到的開放取用 PDF |
+
+JSON 也可以帶 `folder`（指定資料夾，不給就照規則）、`tags`（陣列或逗號分隔字串）、`key`。
+
+- `key`：呼叫端自己的識別（例如 `doi:10.1234/abc`）。同一位成員用同一個 `key` 重送時，不會再存一次，直接回傳原本的檔案與 `duplicate: true`。
+- 成功回 201：`{ duplicate: false, status, error, file: { id, name, … } }`；`status` 是 `done` 表示已歸檔完成。
+- 「手動上傳」來源停用或不接收這種副檔名時回 400 `not_accepted`。
 
 ## 附件分享
 
