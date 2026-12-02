@@ -265,6 +265,28 @@ try {
   check('長名稱資料夾改名可以復原', undoLong.status === 200 && (await api(`/api/files/${upLong.id}`)).body.folder_path === `${LONG}/子資料夾`, JSON.stringify(undoLong.body));
   r = await api(`/api/files?limit=200&q=${encodeURIComponent('鳳梨皮汁醱酵條件優化與產量提升計畫')}`);
   check('用很長的中文關鍵字搜尋不會出錯', r.status === 200, JSON.stringify([r.status, r.body?.error]));
+  // ---------- 手動建立資料夾 ----------
+  {
+    const driveFolders = async () => (await (await fetch(BASE + '/api/__drive?folders=1')).json()).filter((f) => !f.trashed).map((f) => f.path);
+    r = await post('/api/folders', { storageId: 1, path: '手動資料夾/子層' });
+    check('可以手動建立資料夾（含中間層）', r.status === 200 && r.body.path === '手動資料夾/子層', JSON.stringify(r.body));
+    check('雲端上真的建立了資料夾', (await driveFolders()).some((p) => p.endsWith('手動資料夾/子層/')), JSON.stringify((await driveFolders()).filter((p) => p.includes('手動'))));
+    let fl = (await api('/api/folders?storage=1')).body.items;
+    check('還沒有檔案的資料夾也會列出來', fl.some((f) => f.path === '手動資料夾/子層' && f.count === 0 && f.manual === 1), JSON.stringify(fl.filter((f) => f.path.includes('手動'))));
+    check('重複建立同一個資料夾不會出錯', (await post('/api/folders', { storageId: 1, path: '手動資料夾/子層' })).status === 200);
+    { const bads = [await post('/api/folders', { storageId: 1, path: '../' }), await post('/api/folders', { storageId: 1, path: '_重複檔案' }), await post('/api/folders', { storageId: 999, path: 'x' })]; check('不合法的資料夾名稱會被拒絕', bads.every((x) => x.status === 400), JSON.stringify(bads.map((x) => [x.status, x.body]))); }
+    r = await post('/api/folders/rename', { storageId: 1, from: '手動資料夾', to: '手動資料夾2' });
+    fl = (await api('/api/folders?storage=1')).body.items;
+    check('空資料夾改名後清單也跟著改', r.status === 200 && fl.some((f) => f.path === '手動資料夾2/子層') && !fl.some((f) => f.path.startsWith('手動資料夾/')), JSON.stringify([r.status, r.body, fl.filter((f) => f.path.includes('手動')).map((f) => f.path)]));
+    const upM = await uploadTo('手動資料夾2/子層', '放進手動資料夾.txt', 'manual folder');
+    fl = (await api('/api/folders?storage=1')).body.items.filter((f) => f.path === '手動資料夾2/子層');
+    check('放進檔案後只出現一次、數量正確', upM.folder === '手動資料夾2/子層' && fl.length === 1 && fl[0].count === 1, JSON.stringify(fl));
+    check('裡面有檔案的資料夾不能移除', (await post('/api/folders/remove', { storageId: 1, path: '手動資料夾2' })).status === 400);
+    await post('/api/folders', { storageId: 1, path: '要移除的空資料夾' });
+    r = await post('/api/folders/remove', { storageId: 1, path: '要移除的空資料夾' });
+    check('空資料夾可以從清單移除', r.status === 200 && !(await api('/api/folders?storage=1')).body.items.some((f) => f.path === '要移除的空資料夾'), JSON.stringify(r.body));
+    check('不是手動建立的資料夾不能用移除', (await post('/api/folders/remove', { storageId: 1, path: '不存在的資料夾' })).status === 400);
+  }
 
   // 版本管理
   await webhook([ev('v1', 'file', '期末報告_v1.docx'), ev('v2', 'file', '期末報告_v2.docx'), ev('v3', 'file', '期末報告_Final.docx')]);
@@ -602,6 +624,7 @@ try {
   check('被加入的成員可以登入', !!V.session, JSON.stringify(V.location));
   COOKIE = pair(V.session);
   check('檢視者不能修改', (await post('/api/projects', { name: '不該建立' })).status === 403);
+  check('檢視者不能建立資料夾', (await post('/api/folders', { storageId: 1, path: '檢視者的資料夾' })).status === 403);
   check('檢視者看得到分頁設定，但不能修改', JSON.stringify((await api('/api/me')).body.fileTabs) === JSON.stringify(['all', 'ai_review', 'failed', 'duplicate']) && (await api('/api/settings', { method: 'PUT', body: JSON.stringify({ fileTabs: ['skipped'] }) })).status === 403);
   check('檢視者也可以排列自己的群組清單', (await api('/api/me/prefs', { method: 'PUT', body: JSON.stringify({ hiddenGroups: ['Cgroup1'] }) })).status === 200 && (await api('/api/settings', { method: 'PUT', body: JSON.stringify({ fileFields: ['size'] }) })).status === 403);
   check('檢視者看不到未授權群組的檔案', (await api('/api/files')).body.items.length === 0);

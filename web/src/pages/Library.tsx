@@ -121,6 +121,8 @@ interface FolderStat {
   path: string;
   count: number;
   bytes: number;
+  /** 手動建立、還沒有檔案的資料夾 */
+  manual?: 1;
 }
 
 interface Child {
@@ -253,6 +255,7 @@ function FolderMode({ tick, editable, onOpen, refresh }: ModeProps) {
     [sid, path, tick],
   );
   const [rename, setRename] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
   // 像一般資料夾一樣，點欄位標題排序（資料夾一律排在檔案前面）
   const [fsort, setFsort] = useState<{ key: 'name' | 'time' | 'size'; dir: 'asc' | 'desc' }>(() => {
     try {
@@ -305,6 +308,16 @@ function FolderMode({ tick, editable, onOpen, refresh }: ModeProps) {
     go('');
   };
   const many = list.length > 1;
+  const removeEmpty = async (p: string) => {
+    try {
+      await api('/folders/remove', { method: 'POST', json: { storageId: sid, path: p } });
+      toast('已從清單移除這個空資料夾');
+      refresh();
+      go(p.split('/').slice(0, -1).join('/'));
+    } catch (e) {
+      toast((e as Error).message, 'error');
+    }
+  };
   const drop = async (folder: string, id: number) => {
     try {
       const r = await api<{ moved: number; batchId: string; suggestion: null }>('/files/move', { method: 'POST', json: { ids: [id], folderPath: folder } });
@@ -375,6 +388,12 @@ function FolderMode({ tick, editable, onOpen, refresh }: ModeProps) {
               </span>
             ))}
           </nav>
+          {editable && sid && (
+            <button className="btn sm" onClick={() => setCreating(true)} aria-label="新增資料夾" title={path ? `在「${crumbs[crumbs.length - 1]}」裡新增資料夾` : '新增資料夾'}>
+              <Icon name="plus" />
+              <span className="hide-narrow">新增資料夾</span>
+            </button>
+          )}
           {path && editable && (
             <button className="btn sm" onClick={() => setRename(path)}>
               改名／搬移
@@ -405,14 +424,92 @@ function FolderMode({ tick, editable, onOpen, refresh }: ModeProps) {
             <FileLine key={f.id} f={f} onOpen={onOpen} editable={editable} />
           ))}
           {!stats.loading && !files.loading && !kids.length && !files.data?.items.length && (
-            <Empty title={path ? '這個資料夾是空的' : '還沒有檔案'}>{path ? '' : '檔案歸檔後會出現在這裡。'}</Empty>
+            <Empty title={path ? '這個資料夾是空的' : '還沒有檔案'}>
+              {path ? (
+                <>
+                  {editable && '可以打開檔案 →「移動／改名」放進來；AI 判讀和分類規則也會把它列為可以放的位置。'}
+                  {editable && all.some((x) => x.path === path && x.manual) && (
+                    <div style={{ marginTop: 12 }}>
+                      <button className="btn sm" onClick={() => void removeEmpty(path)}>
+                        移除這個空資料夾
+                      </button>
+                    </div>
+                  )}
+                </>
+              ) : (
+                '檔案歸檔後會出現在這裡。'
+              )}
+            </Empty>
           )}
           {files.loading && path && !files.data && <Loading />}
         </div>
         {editable && <p className="finder-tip muted small">在電腦上可以把檔案拖到左邊或清單裡的資料夾；手機上請點檔案 →「移動／改名」。</p>}
       </section>
+      {creating && sid && (
+        <NewFolder
+          storageId={sid}
+          parent={path}
+          onClose={() => setCreating(false)}
+          onDone={(p) => {
+            setCreating(false);
+            refresh();
+            go(p);
+          }}
+        />
+      )}
       {rename && sid && <RenameFolder storageId={sid} from={rename} onClose={() => setRename(null)} onDone={(to) => (setRename(null), go(to), refresh())} />}
     </div>
+  );
+}
+
+/** 在目前的位置底下新增資料夾（雲端上會真的建立） */
+function NewFolder({ storageId, parent, onClose, onDone }: { storageId: number; parent: string; onClose: () => void; onDone: (path: string) => void }) {
+  const toast = useToast();
+  const [name, setName] = useState('');
+  const [busy, setBusy] = useState(false);
+  const clean = name.trim().replace(/^\/+|\/+$/g, '');
+  const create = async () => {
+    setBusy(true);
+    try {
+      const r = await api<{ path: string }>('/folders', { method: 'POST', json: { storageId, path: parent ? `${parent}/${clean}` : clean } });
+      toast(`已建立資料夾「${r.path}」`);
+      onDone(r.path);
+    } catch (e) {
+      toast((e as Error).message, 'error');
+      setBusy(false);
+    }
+  };
+  return (
+    <Sheet
+      title="新增資料夾"
+      onClose={onClose}
+      actions={
+        <>
+          <button className="btn" onClick={onClose}>
+            取消
+          </button>
+          <button className="btn primary" disabled={busy || !clean} onClick={create}>
+            {busy ? '建立中…' : '建立'}
+          </button>
+        </>
+      }
+    >
+      <label className="field">
+        <span>資料夾名稱</span>
+        <input
+          className="input"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && clean && !busy && void create()}
+          placeholder="例如：報價單"
+          maxLength={100}
+          autoFocus
+        />
+        <small>
+          會建立在「{parent ? parent.split('/').join(' › ') : '最上層'}」裡，雲端上也會真的建立。用 / 可以一次建好幾層，例如「2027/第一季」。
+        </small>
+      </label>
+    </Sheet>
   );
 }
 
