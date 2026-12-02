@@ -155,10 +155,6 @@ export class OneDrive implements StorageProvider {
     await this.api(`/me/drive/items/${ref}`, { method: 'DELETE' });
   }
 
-  async createFolder(path: string): Promise<void> {
-    await this.folderId(path);
-  }
-
   async renameFolder(oldPath: string, newPath: string): Promise<void> {
     const id = await this.folderId(oldPath);
     const parentId = await this.folderId(newPath.split('/').slice(0, -1).join('/'));
