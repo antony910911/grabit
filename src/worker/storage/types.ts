@@ -43,8 +43,6 @@ export interface StorageProvider {
   trash(ref: string): Promise<void>;
   /** 整個資料夾改名或搬移 */
   renameFolder(oldPath: string, newPath: string): Promise<void>;
-  /** 建立資料夾（含中間層）；已經存在不算錯誤 */
-  createFolder(path: string): Promise<void>;
   download(ref: string): Promise<Response>;
 }
 

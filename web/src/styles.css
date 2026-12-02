@@ -431,7 +431,7 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 .f-row:hover { background: var(--surface-2); }
 .f-row.f-head { min-height: 32px; cursor: default; font-size: calc(12px * var(--fs)); color: var(--muted); background: var(--surface); position: sticky; top: 0; z-index: 1; }
 .f-row.f-head:hover { background: var(--surface); }
-.f-row .f-sort { display: inline-flex; white-space: nowrap; flex-direction: row; align-items: center; gap: 3px; justify-self: start; padding: 2px 6px; margin-left: -6px; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; cursor: pointer; }
+.f-sort { display: inline-flex; align-items: center; gap: 3px; justify-self: start; padding: 2px 6px; margin-left: -6px; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; cursor: pointer; }
 .f-sort:hover { background: var(--surface-2); color: var(--text); }
 .f-sort.on { color: var(--accent); font-weight: 600; }
 .f-sort svg { width: 12px; height: 12px; }
@@ -724,4 +724,3 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 .sort-bar button:hover { background: var(--surface-2); color: var(--text); }
 .sort-bar button.on { color: var(--accent); font-weight: 600; background: var(--accent-soft); }
 .sort-bar svg { width: 13px; height: 13px; }
-@media (max-width: 560px) { .hide-narrow { display: none; } }

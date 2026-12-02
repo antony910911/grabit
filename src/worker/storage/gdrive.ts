@@ -60,7 +60,7 @@ export class GoogleDrive implements StorageProvider {
     return r.files[0]?.id ?? null;
   }
 
-  private async makeFolder(parentId: string, name: string): Promise<string> {
+  private async createFolder(parentId: string, name: string): Promise<string> {
     const r = await this.api<{ id: string }>(`${DRIVE}/files?fields=id`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -135,7 +135,7 @@ export class GoogleDrive implements StorageProvider {
       if (r.meta.changes) await this.applySharing().catch(() => {});
       return this.rootChecked;
     }
-    const created = await this.makeFolder('root', name);
+    const created = await this.createFolder('root', name);
     // 同時有多個檔案在處理時可能都想建立資料夾：用條件式更新，只有一個會成功
     const r = await this.ctx.env.DB.prepare(
       "UPDATE storages SET config = json_set(json_set(CASE WHEN json_valid(config) THEN config ELSE '{}' END, '$.root_id', ?), '$.root_name', ?) WHERE id = ? AND json_extract(CASE WHEN json_valid(config) THEN config ELSE '{}' END, '$.root_id') IS ?",
@@ -263,7 +263,7 @@ export class GoogleDrive implements StorageProvider {
         continue;
       }
       const found = await this.findChild(parent, seg, true);
-      const id = found ?? (await this.makeFolder(parent, seg));
+      const id = found ?? (await this.createFolder(parent, seg));
       const kept = await this.cache.claim(key(current), id);
       // 同時建立了兩個同名資料夾：保留先登記的那個，刪掉自己多建的
       if (kept !== id && !found) await this.trash(id).catch(() => {});
@@ -321,10 +321,6 @@ export class GoogleDrive implements StorageProvider {
 
   async trash(ref: string): Promise<void> {
     await this.api(`${DRIVE}/files/${ref}?fields=id`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ trashed: true }) });
-  }
-
-  async createFolder(path: string): Promise<void> {
-    await this.folderId(path);
   }
 
   async renameFolder(oldPath: string, newPath: string): Promise<void> {
