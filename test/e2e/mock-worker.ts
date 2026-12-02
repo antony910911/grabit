@@ -229,7 +229,9 @@ async function mockFetch(input: RequestInfo | URL, init?: RequestInit): Promise<
     // 把假 Drive 的內容輸出成路徑清單，方便測試檢查
     const pathOf = (f: DriveFile): string => (f.parents[0] && files.get(f.parents[0]) ? `${pathOf(files.get(f.parents[0])!)}/${f.name}` : f.name);
     const rootOf = (f: DriveFile): DriveFile => (f.parents[0] && files.get(f.parents[0]) ? rootOf(files.get(f.parents[0])!) : f);
-    return json([...files.values()].filter((f) => !f.folder).map((f) => ({ path: pathOf(f), trashed: f.trashed, root: rootOf(f).id, rootTrashed: rootOf(f).trashed })));
+    // ?folders=1：連資料夾一起列出（路徑結尾加 /），檢查空資料夾有沒有真的建立
+    const withFolders = new URL(req.url).searchParams.get('folders') === '1';
+    return json([...files.values()].filter((f) => withFolders || !f.folder).map((f) => ({ path: pathOf(f) + (f.folder ? '/' : ''), trashed: f.trashed, root: rootOf(f).id, rootTrashed: rootOf(f).trashed })));
   }
   return new Response(`unmocked ${req.method} ${req.url}`, { status: 599 });
 }
@@ -243,7 +245,7 @@ export default {
   fetch(req: Request, env: object, ctx: ExecutionContext) {
     const url = new URL(req.url);
     if (url.pathname === '/api/__ai') return mockFetch('https://mock.test/ai-calls');
-    if (url.pathname === '/api/__drive') return mockFetch('https://mock.test/drive-tree');
+    if (url.pathname === '/api/__drive') return mockFetch(`https://mock.test/drive-tree${url.search}`);
     if (url.pathname === '/api/__drive/perms') return mockFetch('https://mock.test/drive-perms');
     if (url.pathname === '/api/__drive/trash-roots') return mockFetch('https://mock.test/trash-roots');
     if (url.pathname === '/api/__drive/rename-roots') return mockFetch(`https://mock.test/rename-roots${url.search}`);

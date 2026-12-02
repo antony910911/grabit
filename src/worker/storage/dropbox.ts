@@ -87,6 +87,10 @@ export class Dropbox implements StorageProvider {
     if (!r.ok && !r.error.startsWith('path_lookup/not_found')) throw new StorageError(`Dropbox 刪除失敗：${r.error}`);
   }
 
+  async createFolder(path: string): Promise<void> {
+    await this.ensureFolder(path);
+  }
+
   async renameFolder(oldPath: string, newPath: string): Promise<void> {
     await this.ensureFolder(newPath.split('/').slice(0, -1).join('/'));
     const r = await this.rpc('/files/move_v2', { from_path: this.full(oldPath), to_path: this.full(newPath), autorename: false });
