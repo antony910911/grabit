@@ -217,7 +217,7 @@ export async function queueAi(env: Env, ctx: WaitUntil | null, fileId: number, o
 
 async function contextLists(env: Env, file: FileRow, group: GroupRow | null) {
   const vars = templateVars({ fileName: file.original_name, groupId: file.group_id, groupName: groupDisplayName(group, file.group_id), senderName: file.sender_name, receivedAt: new Date(file.received_at), timeZone: env.TIMEZONE || 'Asia/Taipei' });
-  const [folders, rules, tags, manual] = await Promise.all([
+  const [folders, rules, tags] = await Promise.all([
     env.DB.prepare(
       "SELECT folder_path, COUNT(*) AS n FROM files WHERE status = 'done' AND storage_id = ? AND folder_path IS NOT NULL AND folder_path NOT LIKE '待分類%' AND folder_path != '_重複檔案' GROUP BY folder_path ORDER BY n DESC LIMIT 80",
     )
@@ -225,11 +225,9 @@ async function contextLists(env: Env, file: FileRow, group: GroupRow | null) {
       .all<{ folder_path: string }>(),
     env.DB.prepare('SELECT DISTINCT target_path FROM rules WHERE enabled = 1').all<{ target_path: string }>(),
     env.DB.prepare('SELECT t.name FROM tags t LEFT JOIN file_tags ft ON ft.tag_id = t.id GROUP BY t.id ORDER BY COUNT(ft.file_id) DESC LIMIT 60').all<{ name: string }>(),
-    // 手動建立的資料夾（可能還沒有檔案）也讓 AI 可以選
-    env.DB.prepare('SELECT path FROM manual_folders WHERE storage_id = ? ORDER BY created_at DESC LIMIT 40').bind(file.storage_id).all<{ path: string }>(),
   ]);
   // 規則的路徑是範本（例如 {yyyy}），先代入這個檔案的值，避免建出名字叫「{yyyy}」的資料夾
-  const folderList = [...new Set([...folders.results.map((x) => x.folder_path), ...manual.results.map((x) => x.path), ...rules.results.map((x) => renderPath(x.target_path, vars))])];
+  const folderList = [...new Set([...folders.results.map((x) => x.folder_path), ...rules.results.map((x) => renderPath(x.target_path, vars))])];
   // 不再使用「專案」（同性質的檔案改用資料夾整理），所以不給 AI 專案清單，AI 也就不會建議專案
   return { folders: folderList, projects: [] as string[], tags: tags.results.map((t) => t.name) };
 }
