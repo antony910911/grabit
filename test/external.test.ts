@@ -1,7 +1,7 @@
 // 對外唯讀 API（/ext/v1）：金鑰、權限範圍、短效下載網址
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { createDb } from '../web/demo/d1';
 import { app } from '../src/worker/index';
 import { createToken } from '../src/worker/api/external';
@@ -157,5 +157,65 @@ describe('附件分享憑證', () => {
     expect((await open({ share: s })).status).toBe(200);
     await env.DB.prepare("DELETE FROM users WHERE email = 'sharer@x.org'").run();
     expect((await open({ share: s })).status).toBe(404);
+  });
+});
+
+describe('外部工具存檔（POST /files）', () => {
+  let editorToken = '';
+  beforeAll(async () => {
+    await env.DB.prepare("INSERT INTO users (email, role, all_groups) VALUES ('editor@x.org', 'editor', 0)").run();
+    await env.DB.prepare("INSERT OR IGNORE INTO groups (id, source_type, name, configured) VALUES ('upload', 'upload', '手動上傳', 1)").run();
+    await env.DB.prepare("INSERT OR IGNORE INTO user_groups (email, group_id) VALUES ('editor@x.org', 'upload')").run();
+    await env.DB.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('default_storage_id', '9')").run();
+    editorToken = (await createToken(env, 'editor@x.org', 'Research Canvas')).token;
+  });
+  const save = (token: string, body: unknown) =>
+    call('/files', token, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+
+  it('檢視者不能存檔', async () => {
+    expect((await save(viewerToken, { name: 'a.md', text: 'x' })).status).toBe(403);
+  });
+  it('text 存成檔案，帶標籤；同一個 key 重送不會重複', async () => {
+    const r = await save(editorToken, { name: 'Smith 2024.md', text: '# 標題\n內容', tags: ['Research Canvas', '文獻'], key: 'doi:10.1/x' });
+    expect(r.status).toBe(201);
+    const j = (await r.json()) as { duplicate: boolean; status: string; file: { id: number; name: string } };
+    expect(j.duplicate).toBe(false);
+    expect(j.status).toBe('done');
+    expect(j.file.id).toBeGreaterThan(0);
+    const tags = await env.DB.prepare('SELECT t.name FROM file_tags ft JOIN tags t ON t.id = ft.tag_id WHERE ft.file_id = ? ORDER BY t.name').bind(j.file.id).all<{ name: string }>();
+    expect(tags.results.map((t) => t.name).sort()).toEqual(['Research Canvas', '文獻'].sort());
+    const again = (await (await save(editorToken, { name: 'Smith 2024.md', text: '不同內容', key: 'doi:10.1/x' })).json()) as { duplicate: boolean; file: { id: number } };
+    expect(again).toMatchObject({ duplicate: true, file: { id: j.file.id } });
+  });
+  it('content_base64 與 multipart 都可以', async () => {
+    const b = await save(editorToken, { name: 'paper.pdf', mime: 'application/pdf', content_base64: btoa('%PDF-1.4 test') });
+    expect(b.status).toBe(201);
+    const form = new FormData();
+    form.set('file', new File(['hello'], 'note.txt', { type: 'text/plain' }));
+    const m = await call('/files', editorToken, { method: 'POST', body: form });
+    expect(m.status).toBe(201);
+  });
+  it('缺內容、錯誤 base64、非 https 網址：400', async () => {
+    expect((await save(editorToken, { name: 'a.md' })).status).toBe(400);
+    expect((await save(editorToken, { text: 'x' })).status).toBe(400);
+    expect((await save(editorToken, { name: 'a.pdf', content_base64: '###' })).status).toBe(400);
+    expect((await save(editorToken, { url: 'http://example.org/a.pdf' })).status).toBe(400);
+  });
+  it('url：GrabIt 代為下載；要存 PDF 卻拿到網頁就拒絕', async () => {
+    const real = globalThis.fetch;
+    const stub = vi.fn(async (u: string) =>
+      u.includes('good') ? new Response('%PDF-1.7 body', { headers: { 'Content-Type': 'application/pdf' } }) : new Response('<html>login</html>', { headers: { 'Content-Type': 'text/html' } }),
+    );
+    globalThis.fetch = stub as unknown as typeof fetch;
+    try {
+      const ok = await save(editorToken, { url: 'https://example.org/good/paper.pdf', key: 'pdf:good' });
+      expect(ok.status).toBe(201);
+      expect(((await ok.json()) as { file: { name: string } }).file.name).toContain('paper');
+      const bad = await save(editorToken, { url: 'https://example.org/bad?pdf=render', name: 'x.pdf' });
+      expect(bad.status).toBe(502);
+      expect(((await bad.json()) as { error: string }).error).toBe('not_pdf');
+    } finally {
+      globalThis.fetch = real;
+    }
   });
 });

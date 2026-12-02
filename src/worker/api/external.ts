@@ -1,17 +1,20 @@
-// 對外唯讀 API（/ext/v1）：給 Mothership 等其他工具查詢與開啟檔案。
+// 對外 API（/ext/v1）：給 Mothership、Research Canvas 等其他工具查詢、開啟與存入檔案。
 // - 用每位成員自己產生的金鑰（Authorization: Bearer gbt_…）驗證，權限與這位成員在 GrabIt 裡相同。
-// - 只讀：不能搬移、改名、刪除，也看不到其他工具的資料；GrabIt 不會反過來呼叫對方。
+// - 唯一的寫入是 POST /files「存一個新檔案」（等同網頁的手動上傳，要編輯者以上）；不能搬移、改名、刪除既有檔案。
+// - GrabIt 不會反過來呼叫對方。
 // - 開檔：先 POST /files/:id/access 重新檢查權限，拿到 5 分鐘有效的下載網址；下載時會再檢查一次金鑰與權限。
 // - 分享：POST /files/:id/share 替「這一個檔案」開一張分享憑證（gbs_…），交給其他人（例如看得到卡片的專案成員）。
 //   拿憑證的人用 POST /shared/access 開檔，不需要金鑰；權限以建立的人為準，建立的人看不到了，憑證也就失效。
 import { Hono, type Context } from 'hono';
 import type { Env } from '../env';
-import { getFile, getSetting, setSetting, type FileRow } from '../db';
-import { canSeeGroup, fileScope, loadUser, type CurrentUser } from '../permissions';
+import { addTags, getFile, getSetting, setSetting, type FileRow } from '../db';
+import { atLeast, canSeeGroup, fileScope, loadUser, type CurrentUser } from '../permissions';
+import { ingestBuffer } from '../ingest';
+import { cleanFolderPath, type AppEnv } from './util';
 import { getStorage, providerFor } from '../storage';
 import { keywordCondition, type QueryParts } from '../search';
 import { randomToken, sha256Hex } from '../auth/session';
-import type { AppEnv } from './util';
+
 
 export const TOKEN_PREFIX = 'gbt_';
 export const SHARE_PREFIX = 'gbs_';
@@ -29,7 +32,7 @@ const CORS = {
   'Access-Control-Max-Age': '86400',
 };
 
-function fail(c: Context<ExtEnv>, status: 400 | 401 | 403 | 404 | 503, error: string, message: string) {
+function fail(c: Context<ExtEnv>, status: 400 | 401 | 403 | 404 | 413 | 502 | 503, error: string, message: string) {
   return c.json({ error, message }, status);
 }
 
@@ -290,6 +293,165 @@ external.post('/files/:id/share', async (c) => {
   const label = typeof body.label === 'string' ? body.label : '';
   const { share } = await createShare(c.env, user.email, file.id, label);
   return c.json({ share });
+});
+
+/** 外部工具存檔的單檔上限 */
+export const EXT_UPLOAD_MAX = 50 * 1024 * 1024;
+
+interface SaveInput {
+  name: string;
+  mime: string;
+  data: ArrayBuffer;
+  folder?: string;
+  tags?: string[];
+  key?: string;
+}
+
+function splitTags(v: unknown): string[] {
+  const list = Array.isArray(v) ? v : typeof v === 'string' ? v.split(/[,，、]/) : [];
+  return [...new Set(list.map((x) => String(x).trim().slice(0, 40)).filter(Boolean))].slice(0, 20);
+}
+
+function nameFromUrl(u: URL, disposition: string | null): string {
+  const m = disposition?.match(/filename\*?=(?:UTF-8'')?"?([^";]+)"?/i);
+  if (m) {
+    try {
+      return decodeURIComponent(m[1]!);
+    } catch {
+      return m[1]!;
+    }
+  }
+  const last = u.pathname.split('/').filter(Boolean).pop() ?? '';
+  try {
+    return decodeURIComponent(last) || 'download';
+  } catch {
+    return last || 'download';
+  }
+}
+
+/** 讀取存檔請求：multipart（file 欄位）或 JSON（content_base64、text 或 url 三選一） */
+async function readSave(c: Context<ExtEnv>): Promise<SaveInput | { status: 400 | 413 | 502; error: string; message: string }> {
+  const type = c.req.header('Content-Type') ?? '';
+  if (type.includes('multipart/form-data')) {
+    const form = await c.req.formData();
+    const file = form.get('file');
+    if (!file || typeof file === 'string') return { status: 400, error: 'no_file', message: '缺少 file 欄位' };
+    const blob = file as unknown as File;
+    if (blob.size > EXT_UPLOAD_MAX) return { status: 413, error: 'too_large', message: '單檔上限 50MB' };
+    const name = ((form.get('name') as string | null)?.trim() || blob.name || 'upload').slice(0, 200);
+    return {
+      name,
+      mime: blob.type,
+      data: await blob.arrayBuffer(),
+      folder: (form.get('folder') as string | null) ?? undefined,
+      tags: splitTags(form.get('tags')),
+      key: (form.get('key') as string | null) ?? undefined,
+    };
+  }
+  let body: { name?: unknown; mime?: unknown; content_base64?: unknown; text?: unknown; url?: unknown; folder?: unknown; tags?: unknown; key?: unknown };
+  try {
+    body = (await c.req.json()) ?? {};
+  } catch {
+    return { status: 400, error: 'bad_json', message: 'JSON 格式錯誤' };
+  }
+  const common = {
+    folder: typeof body.folder === 'string' ? body.folder : undefined,
+    tags: splitTags(body.tags),
+    key: typeof body.key === 'string' ? body.key : undefined,
+  };
+  const given = typeof body.name === 'string' ? body.name.trim().slice(0, 200) : '';
+  const mime = typeof body.mime === 'string' ? body.mime : '';
+  if (typeof body.text === 'string') {
+    const data = new TextEncoder().encode(body.text).buffer as ArrayBuffer;
+    if (data.byteLength > EXT_UPLOAD_MAX) return { status: 413, error: 'too_large', message: '單檔上限 50MB' };
+    if (!given) return { status: 400, error: 'no_name', message: '用 text 存檔時要給 name（含副檔名，例如 notes.md）' };
+    return { name: given, mime: mime || 'text/plain; charset=utf-8', data, ...common };
+  }
+  if (typeof body.content_base64 === 'string') {
+    if (body.content_base64.length > (EXT_UPLOAD_MAX * 4) / 3 + 4) return { status: 413, error: 'too_large', message: '單檔上限 50MB' };
+    if (!given) return { status: 400, error: 'no_name', message: '用 content_base64 存檔時要給 name' };
+    let bin: string;
+    try {
+      bin = atob(body.content_base64);
+    } catch {
+      return { status: 400, error: 'bad_base64', message: 'content_base64 不是正確的 Base64' };
+    }
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return { name: given, mime, data: bytes.buffer, ...common };
+  }
+  if (typeof body.url === 'string') {
+    // 讓 GrabIt 代為下載公開的檔案（例如開放取用的論文 PDF），瀏覽器端常因 CORS 拿不到
+    let u: URL;
+    try {
+      u = new URL(body.url);
+    } catch {
+      return { status: 400, error: 'bad_url', message: '網址格式錯誤' };
+    }
+    if (u.protocol !== 'https:') return { status: 400, error: 'bad_url', message: '只接受 https 網址' };
+    let res: Response;
+    try {
+      res = await fetch(u.toString(), { redirect: 'follow', headers: { Accept: '*/*', 'User-Agent': 'GrabIt/1.0' } });
+    } catch (e) {
+      return { status: 502, error: 'fetch_failed', message: `下載失敗：${(e as Error).message}` };
+    }
+    if (!res.ok) return { status: 502, error: 'fetch_failed', message: `對方網站回應 HTTP ${res.status}` };
+    if (Number(res.headers.get('Content-Length') ?? 0) > EXT_UPLOAD_MAX) return { status: 413, error: 'too_large', message: '單檔上限 50MB' };
+    const data = await res.arrayBuffer();
+    if (data.byteLength > EXT_UPLOAD_MAX) return { status: 413, error: 'too_large', message: '單檔上限 50MB' };
+    const name = given || nameFromUrl(new URL(res.url || u.toString()), res.headers.get('Content-Disposition'));
+    // 要存 PDF 卻拿到網頁（例如登入頁、驗證頁）時不要存，免得存進一個打不開的 .pdf
+    if (/\.pdf$/i.test(name) && new TextDecoder().decode(new Uint8Array(data, 0, Math.min(5, data.byteLength))) !== '%PDF-') {
+      return { status: 502, error: 'not_pdf', message: '對方網站回傳的不是 PDF（可能需要登入或不是開放取用）' };
+    }
+    return {
+      name,
+      mime: mime || (res.headers.get('Content-Type') ?? '').split(';')[0]!.trim(),
+      data,
+      ...common,
+    };
+  }
+  return { status: 400, error: 'no_content', message: '請給 file（multipart）、content_base64、text 或 url 其中一種' };
+}
+
+/**
+ * 存一個新檔案到 GrabIt（等同網頁的「手動上傳」，會照規則歸檔）。要編輯者以上。
+ * key：呼叫端自己的識別（例如 DOI），同一位成員用同一個 key 重送時回傳原本的檔案，不會重複存。
+ */
+external.post('/files', async (c) => {
+  const user = c.get('user');
+  if (!atLeast(user, 'editor')) return fail(c, 403, 'forbidden', '你的帳號只能檢視，不能存檔');
+  const input = await readSave(c);
+  if ('error' in input) return fail(c, input.status, input.error, input.message);
+  if (!input.data.byteLength) return fail(c, 400, 'empty', '檔案是空的');
+  const clientKey = input.key?.trim().slice(0, 200);
+  const key = clientKey ? `ext:${user.email}:${clientKey}` : `ext:${crypto.randomUUID()}`;
+  if (clientKey) {
+    const prev = await c.env.DB.prepare('SELECT id, status FROM files WHERE line_message_id = ?').bind(key).first<{ id: number; status: string }>();
+    if (prev) {
+      const row = await c.env.DB.prepare(`${SELECT} WHERE f.id = ?`).bind(prev.id).first();
+      return c.json({ duplicate: true, status: prev.status, file: row });
+    }
+  }
+  const folder = input.folder?.trim();
+  const r = await ingestBuffer(c.env, {
+    groupId: 'upload',
+    groupType: 'upload',
+    groupName: '手動上傳',
+    name: input.name,
+    mime: input.mime,
+    data: input.data,
+    sender: user.name ?? user.email,
+    senderId: user.email,
+    key,
+    folder: folder ? cleanFolderPath(folder) : null,
+    projectId: null,
+  });
+  if (!r.fileId) return fail(c, 400, 'not_accepted', '「手動上傳」來源目前停用，或設定不接收這種檔案');
+  if (input.tags?.length) await addTags(c.env, r.fileId, input.tags, 'manual');
+  const saved = await getFile(c.env, r.fileId);
+  const row = await c.env.DB.prepare(`${SELECT} WHERE f.id = ?`).bind(r.fileId).first();
+  return c.json({ duplicate: false, status: saved?.status, error: saved?.error ?? null, file: row }, 201);
 });
 
 external.all('*', (c) => fail(c, 404, 'not_found', '沒有這個 API'));
