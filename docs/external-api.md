@@ -33,7 +33,7 @@
 | `multipart/form-data` | `file`（必填）、`name`、`folder`、`tags`（逗號分隔）、`key` |
 | JSON：文字 | `{ "name": "Smith 2024.md", "text": "…" }`（`name` 要含副檔名） |
 | JSON：Base64 | `{ "name": "paper.pdf", "mime": "application/pdf", "content_base64": "…" }` |
-| JSON：網址 | `{ "url": "https://…/paper.pdf", "name": "選填" }`：由 GrabIt 代為下載（只接受 https），適合瀏覽器因 CORS 拿不到的開放取用 PDF |
+| JSON：網址 | `{ "url": "https://…/paper.pdf", "name": "選填" }`：由 GrabIt 代為下載（只接受 https），適合瀏覽器因 CORS 拿不到的開放取用 PDF。檔名是 `.pdf` 但下載到的不是 PDF（例如登入頁）時回 502 `not_pdf`，不會存 |
 
 JSON 也可以帶 `folder`（指定資料夾，不給就照規則）、`tags`（陣列或逗號分隔字串）、`key`。
 

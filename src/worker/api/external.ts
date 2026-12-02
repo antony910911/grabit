@@ -399,8 +399,13 @@ async function readSave(c: Context<ExtEnv>): Promise<SaveInput | { status: 400 |
     if (Number(res.headers.get('Content-Length') ?? 0) > EXT_UPLOAD_MAX) return { status: 413, error: 'too_large', message: '單檔上限 50MB' };
     const data = await res.arrayBuffer();
     if (data.byteLength > EXT_UPLOAD_MAX) return { status: 413, error: 'too_large', message: '單檔上限 50MB' };
+    const name = given || nameFromUrl(new URL(res.url || u.toString()), res.headers.get('Content-Disposition'));
+    // 要存 PDF 卻拿到網頁（例如登入頁、驗證頁）時不要存，免得存進一個打不開的 .pdf
+    if (/\.pdf$/i.test(name) && new TextDecoder().decode(new Uint8Array(data, 0, Math.min(5, data.byteLength))) !== '%PDF-') {
+      return { status: 502, error: 'not_pdf', message: '對方網站回傳的不是 PDF（可能需要登入或不是開放取用）' };
+    }
     return {
-      name: given || nameFromUrl(new URL(res.url || u.toString()), res.headers.get('Content-Disposition')),
+      name,
       mime: mime || (res.headers.get('Content-Type') ?? '').split(';')[0]!.trim(),
       data,
       ...common,

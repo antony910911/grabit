@@ -1,7 +1,7 @@
 // 對外唯讀 API（/ext/v1）：金鑰、權限範圍、短效下載網址
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { createDb } from '../web/demo/d1';
 import { app } from '../src/worker/index';
 import { createToken } from '../src/worker/api/external';
@@ -200,5 +200,22 @@ describe('外部工具存檔（POST /files）', () => {
     expect((await save(editorToken, { text: 'x' })).status).toBe(400);
     expect((await save(editorToken, { name: 'a.pdf', content_base64: '###' })).status).toBe(400);
     expect((await save(editorToken, { url: 'http://example.org/a.pdf' })).status).toBe(400);
+  });
+  it('url：GrabIt 代為下載；要存 PDF 卻拿到網頁就拒絕', async () => {
+    const real = globalThis.fetch;
+    const stub = vi.fn(async (u: string) =>
+      u.includes('good') ? new Response('%PDF-1.7 body', { headers: { 'Content-Type': 'application/pdf' } }) : new Response('<html>login</html>', { headers: { 'Content-Type': 'text/html' } }),
+    );
+    globalThis.fetch = stub as unknown as typeof fetch;
+    try {
+      const ok = await save(editorToken, { url: 'https://example.org/good/paper.pdf', key: 'pdf:good' });
+      expect(ok.status).toBe(201);
+      expect(((await ok.json()) as { file: { name: string } }).file.name).toContain('paper');
+      const bad = await save(editorToken, { url: 'https://example.org/bad?pdf=render', name: 'x.pdf' });
+      expect(bad.status).toBe(502);
+      expect(((await bad.json()) as { error: string }).error).toBe('not_pdf');
+    } finally {
+      globalThis.fetch = real;
+    }
   });
 });
