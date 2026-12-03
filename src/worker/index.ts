@@ -1,12 +1,12 @@
 import { Hono } from 'hono';
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
-import type { Env, FileJob } from './env';
+import type { Env, FileJob, QueueJob } from './env';
 import { requireAuth } from './auth';
 import { files } from './api/files';
 import { manage } from './api/manage';
 import { external } from './api/external';
 import { HttpError, need, type AppEnv } from './api/util';
-import { handleWebhook } from './webhook';
+import { handleWebhook, replayLineEvents } from './webhook';
 import { handleQueue, retryPending } from './processor';
 import { retryAi } from './ai-job';
 import { publicPages } from './public';
@@ -117,7 +117,17 @@ app.all('*', (c) => (c.env.ASSETS ? c.env.ASSETS.fetch(c.req.raw) : c.notFound()
 
 export default {
   fetch: app.fetch,
-  queue: (batch: MessageBatch<FileJob>, env: Env) => handleQueue(batch, env),
+  queue: async (batch: MessageBatch<QueueJob>, env: Env, ctx: ExecutionContext) => {
+    // 資料庫額度用完時暫存的 LINE 通知：補收；其他是一般的歸檔／AI 工作
+    const rest: Message<FileJob>[] = [];
+    for (const msg of batch.messages) {
+      if (msg.body.task === 'line-events') {
+        await replayLineEvents(env, ctx, msg.body).catch((e) => console.error('補收 LINE 通知失敗', e));
+        msg.ack();
+      } else rest.push(msg as Message<FileJob>);
+    }
+    if (rest.length) await handleQueue({ ...batch, messages: rest } as MessageBatch<FileJob>, env);
+  },
   email: (message: ForwardableEmailMessage, env: Env) => handleEmail(message, env),
   scheduled: (_event: ScheduledController, env: Env, ctx: ExecutionContext) => ctx.waitUntil(retryPending(env).then(() => retryAi(env))),
-} satisfies ExportedHandler<Env, FileJob>;
+} satisfies ExportedHandler<Env, QueueJob>;

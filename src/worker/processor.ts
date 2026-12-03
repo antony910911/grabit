@@ -1,5 +1,6 @@
 // 歸檔流程：取得內容 → 分類（群組 → 規則）→ 上傳 → 去重 → 版本 → 標籤／專案 → 索引 → 通知 → 排入 AI 判讀（獨立的背景工作）
 import type { Env, FileJob, WaitUntil } from './env';
+import { isD1QuotaError, replayDelaySeconds } from './d1-quota';
 import { PermanentError, RetryLaterError } from './env';
 import { addTags, getFile, getGroup, groupDisplayName, listRules, log, type FileRow, type GroupRow } from './db';
 import { classify, splitList, type ClassifyResult, type Rule } from './rules';
@@ -196,6 +197,11 @@ export async function runWithStatus(env: Env, fileId: number, attempt: number, f
     return { outcome: 'done' };
   } catch (e) {
     const err = e as Error;
+    // 資料庫額度用完：什麼都寫不進去，等額度重置後再試，不算失敗次數（排程也會在恢復後撿回）
+    if (isD1QuotaError(e)) {
+      console.warn(`資料庫額度用完，檔案 #${fileId} 稍後再處理`);
+      return { outcome: 'retry', delaySeconds: replayDelaySeconds(e) };
+    }
     if (e instanceof PermanentError || (e instanceof StorageError && e.permanent)) {
       await markFailed(env, fileId, err.message);
       return { outcome: 'failed' };
