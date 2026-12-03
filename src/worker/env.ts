@@ -1,4 +1,5 @@
 import type { AiEngine } from './ai';
+import type { LineEvent } from './line';
 
 export interface FileJob {
   fileId: number;
@@ -6,10 +7,25 @@ export interface FileJob {
   task?: 'ai';
 }
 
+/**
+ * 資料庫寫不進去（例如 Cloudflare 帳號的 D1 免費額度用完）時，先把 LINE 的通知原封不動放進佇列，
+ * 等資料庫恢復後再補收，檔案就不會漏掉。
+ */
+export interface LineEventsJob {
+  task: 'line-events';
+  events: LineEvent[];
+  /** 已經延後重試幾次 */
+  hop: number;
+  /** 第一次收到的時間（毫秒） */
+  firstAt: number;
+}
+
+export type QueueJob = FileJob | LineEventsJob;
+
 export interface Env {
   DB: D1Database;
   ASSETS?: Fetcher;
-  FILE_QUEUE?: Queue<FileJob>;
+  FILE_QUEUE?: Queue<QueueJob>;
   // Workers AI：免費 AI 文件判讀（預設引擎），也用於選用的語意搜尋（搭配 Vectorize）
   AI?: { run(model: string, input: unknown): Promise<unknown>; toMarkdown?(files: { name: string; blob: Blob }[]): Promise<unknown> };
   VECTORIZE?: VectorizeIndex;

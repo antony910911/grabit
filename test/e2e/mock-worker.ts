@@ -249,6 +249,6 @@ export default {
     if (url.pathname === '/api/__drive/rename-roots') return mockFetch(`https://mock.test/rename-roots${url.search}`);
     return worker.fetch(req, withAi(env) as never, ctx);
   },
-  queue: (batch: never, env: object) => worker.queue(batch, withAi(env) as never),
+  queue: (batch: never, env: object, ctx: never) => worker.queue(batch, withAi(env) as never, ctx),
   scheduled: (ev: never, env: object, ctx: never) => worker.scheduled(ev, withAi(env) as never, ctx),
 };
