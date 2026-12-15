@@ -148,7 +148,7 @@ export function Rules() {
       <div className="page-head">
         <div>
           <h1>分類規則</h1>
-          <p>告訴 GrabIt「什麼樣的檔案要放到哪裡」，之後收到的檔案就會自動歸位</p>
+          <p>檔名或內容符合條件，就放到指定的資料夾</p>
         </div>
         {editable && (
           <div className="row">
@@ -285,12 +285,7 @@ function Suggestions({ onAccepted }: { onAccepted: () => void }) {
   return (
     <div className="card" style={{ marginBottom: 14 }}>
       <div className="card-head">
-        <h2>
-          <span style={{ display: 'inline-block', width: 18, height: 18, verticalAlign: -3, color: 'var(--accent)' }}>
-            <Icon name="ai" />
-          </span>{' '}
-          從你的整理學到的規則
-        </h2>
+        <h2>照你的整理建議的規則</h2>
       </div>
       <ul className="list">
         {data.items.map((s) => (

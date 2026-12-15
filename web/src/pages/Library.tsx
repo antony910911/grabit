@@ -10,7 +10,7 @@ type Mode = 'list' | 'folders' | 'tags';
 const DRAG = 'application/x-grabit-file';
 
 const MODES: { key: Mode; label: string; icon: string; hint: string }[] = [
-  { key: 'list', label: '全部', icon: 'files', hint: '所有群組、Email 與上傳的檔案，可以依來源、標籤篩選' },
+  { key: 'list', label: '全部', icon: 'files', hint: '' },
   { key: 'folders', label: '資料夾', icon: 'folder', hint: '雲端硬碟上的實際位置' },
   { key: 'tags', label: '標籤', icon: 'tag', hint: '一個檔案可以有很多標籤' },
 ];
@@ -85,7 +85,7 @@ export function Library() {
       <div className="lib-head">
         <div>
           <h1>檔案</h1>
-          <p className="muted small">{MODES.find((m) => m.key === mode)!.hint}</p>
+          {MODES.find((m) => m.key === mode)!.hint && <p className="muted small">{MODES.find((m) => m.key === mode)!.hint}</p>}
         </div>
         <div className="segmented" role="tablist" aria-label="整理方式">
           {MODES.map((m) => (

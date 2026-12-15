@@ -122,7 +122,7 @@ function Simulator({ onClose }: { onClose: () => void }) {
       }
     >
       <p className="muted small" style={{ marginTop: 0 }}>
-        展示版會把這個檔案當成真的從 LINE 群組收到，走完整的歸檔流程：群組設定 → 檔名規則 → AI 判讀 → 上傳 → 去重 → 版本辨識。
+        展示版會當成這個檔案真的從 LINE 群組傳來，照正式版的方式歸檔。
       </p>
       <label className="field">
         <span>群組</span>

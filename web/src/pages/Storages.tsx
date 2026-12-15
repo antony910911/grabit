@@ -65,7 +65,7 @@ export function Storages() {
       <div className="page-head">
         <div>
           <h1>雲端設定</h1>
-          <p>可以同時連接多個雲端空間，每個群組指定要存到哪一個</p>
+          <p>每個群組可以存到不同的空間</p>
         </div>
         {admin && (
           <button className="btn sm primary" onClick={() => setAdding(true)}>

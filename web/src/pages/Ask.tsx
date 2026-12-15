@@ -57,7 +57,7 @@ export function Ask() {
       <div className="page-head">
         <div>
           <h1>問 AI</h1>
-          <p>用一句話找檔案、問內容。只會搜尋你有權限看到的群組；回答只根據找到的檔案，每次會用掉一點每天的 AI 免費額度。</p>
+          <p>只會從你看得到的群組找，答案只根據找到的檔案。每問一次會用掉一點當天的 AI 額度。</p>
         </div>
       </div>
       {me && !me.aiAvailable && (
@@ -68,10 +68,7 @@ export function Ask() {
       <div className="chat" style={{ marginBottom: 16 }}>
         {turns.length === 0 && (
           <div className="card card-pad">
-            <div className="row" style={{ marginBottom: 10, color: 'var(--accent)' }}>
-              <span style={{ width: 20, height: 20 }}>
-                <Icon name="ai" />
-              </span>
+            <div style={{ marginBottom: 10 }}>
               <strong>可以這樣問</strong>
             </div>
             <div className="examples">

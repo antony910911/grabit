@@ -78,7 +78,6 @@ export function Login({ message }: { message?: string | null }) {
         <h1>
           <Brand />
         </h1>
-        <p className="muted">多群組檔案集中管理</p>
         {(error || message) && <div className="notice danger" style={{ textAlign: 'left' }}>{error ? ERRORS[error] ?? '登入失敗，請再試一次。' : message}</div>}
         <a className="btn google-btn" href={href}>
           <GoogleMark />
