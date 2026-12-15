@@ -8,7 +8,7 @@ import { getStorage, providerFor, type StorageRow } from '../storage';
 import { driveConfig } from '../storage/gdrive';
 import { indexFile, keywordCondition, semanticIds, type QueryParts } from '../search';
 import { learnFromMove } from '../learn';
-import { moveFile, renameFolder, undoBatch } from '../ops';
+import { mergeFolderStep, moveFile, renameFolder, undoBatch } from '../ops';
 import { ingestBuffer } from '../ingest';
 import { emitWebhook } from '../notify';
 import { listRules } from '../db';
@@ -616,11 +616,48 @@ files.post('/folders/rename', async (c) => {
   const exists = await c.env.DB.prepare("SELECT 1 FROM files WHERE storage_id = ? AND status = 'done' AND (folder_path = ? OR substr(folder_path, 1, length(?)) = ?) LIMIT 1")
     .bind(storageId, dst, `${dst}/`, `${dst}/`)
     .first();
-  if (exists) throw bad('目標資料夾已經有檔案，請改用「移動檔案」或換一個名稱');
+  if (exists) throw bad('目標資料夾已經有檔案，要合併請按「合併」，或換一個名稱');
   const batchId = newBatchId();
   const n = await renameFolder(c.env, storageId, src, dst, { batchId, description: `資料夾「${src}」改名為「${dst}」`, userEmail: user.email });
   await log(c.env, 'info', 'folder', `${user.email} 將資料夾「${src}」改為「${dst}」（${n} 個檔案，相關規則已同步更新）`);
   return c.json({ ok: true, moved: n, batchId });
+});
+
+/**
+ * 把一個資料夾整個併進另一個已經存在的資料夾（例如同一個人改了 LINE 名稱而分成兩個）。
+ * 分段執行：回傳 remaining > 0 時，帶著 batchId 與 after 再呼叫一次，直到做完；整批可以一起復原。
+ */
+files.post('/folders/merge', async (c) => {
+  const user = need(c, 'editor');
+  const body = await readJson<{ storageId: number; from: string; to: string; batchId?: string; after?: number }>(c);
+  const storageId = Number(body.storageId);
+  const src = cleanFolderPath(body.from);
+  const dst = cleanFolderPath(body.to);
+  if (src === dst) throw bad('來源和目標是同一個資料夾');
+  if (dst.startsWith(`${src}/`)) throw bad('不能把資料夾併進自己裡面的資料夾');
+  const description = `資料夾「${src}」併入「${dst}」`;
+  let batchId = body.batchId;
+  const after = Math.max(0, Number(body.after ?? 0) || 0);
+  if (batchId) {
+    // 接續同一批：必須是同一個人、同一組資料夾、還沒復原的合併
+    const ok = await c.env.DB.prepare(
+      "SELECT 1 FROM operations WHERE batch_id = ? AND action = 'merge_folder' AND from_folder = ? AND to_folder = ? AND to_name = ? AND user_email = ? AND undone = 0",
+    )
+      .bind(batchId, src, dst, String(storageId), user.email)
+      .first();
+    if (!ok) throw bad('找不到這次合併，請重新開始');
+  } else {
+    const target = await c.env.DB.prepare("SELECT 1 FROM files WHERE storage_id = ? AND status = 'done' AND (folder_path = ? OR substr(folder_path, 1, length(?)) = ?) LIMIT 1")
+      .bind(storageId, dst, `${dst}/`, `${dst}/`)
+      .first();
+    if (!target) throw bad('目標資料夾還沒有檔案，請改用「改名／搬移」');
+    batchId = newBatchId();
+  }
+  const r = await mergeFolderStep(c.env, storageId, src, dst, { batchId, description, userEmail: user.email, first: !body.batchId, after });
+  if (r.moved || r.errors.length) {
+    await log(c.env, r.errors.length ? 'warn' : 'info', 'folder', `${user.email} 將資料夾「${src}」併入「${dst}」：搬移 ${r.moved} 個檔案${r.errors.length ? `，${r.errors.length} 個失敗` : ''}`);
+  }
+  return c.json({ batchId, moved: r.moved, errors: r.errors, after: r.last, remaining: r.remaining });
 });
 
 // ---------- 操作紀錄與復原 ----------

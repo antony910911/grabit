@@ -88,6 +88,58 @@ export async function renameFolder(env: Env, storageId: number, from: string, to
   return r.meta.changes ?? 0;
 }
 
+/** 合併資料夾時每次請求最多搬幾個檔案（免費方案每次請求只能對外連線 50 次，一個檔案約 3 次） */
+export const MERGE_STEP = 10;
+
+/**
+ * 把資料夾 from（含子資料夾）的檔案併進已經存在的資料夾 to，子資料夾結構照舊。
+ * 分段執行：每次最多 MERGE_STEP 個檔案，用 after（上一段最後的檔案 ID）接著做，同一個 batchId 一起復原。
+ * 第一段會把指向 from 的規則改成 to，並記下原本的路徑供復原。
+ */
+export async function mergeFolderStep(
+  env: Env,
+  storageId: number,
+  from: string,
+  to: string,
+  opts: { batchId: string; description: string; userEmail: string; first: boolean; after: number; limit?: number },
+): Promise<{ moved: number; errors: string[]; last: number; remaining: number }> {
+  const inFrom = `storage_id = ? AND status = 'done' AND drive_file_id IS NOT NULL AND (folder_path = ? OR substr(folder_path, 1, length(?)) = ?)`;
+  const fromBinds = [storageId, from, `${from}/`, `${from}/`];
+  if (opts.first) {
+    const rules = await env.DB.prepare('SELECT id, target_path FROM rules WHERE target_path = ? OR substr(target_path, 1, length(?)) = ?')
+      .bind(from, `${from}/`, `${from}/`)
+      .all<{ id: number; target_path: string }>();
+    await env.DB.prepare('UPDATE rules SET target_path = ? || substr(target_path, length(?) + 1) WHERE target_path = ? OR substr(target_path, 1, length(?)) = ?')
+      .bind(to, from, from, `${from}/`, `${from}/`)
+      .run();
+    await env.DB.prepare(
+      "INSERT INTO operations (batch_id, file_id, action, from_folder, to_folder, description, user_email, to_name, prev_state) VALUES (?, 0, 'merge_folder', ?, ?, ?, ?, ?, ?)",
+    )
+      .bind(opts.batchId, from, to, opts.description, opts.userEmail, String(storageId), JSON.stringify(rules.results))
+      .run();
+  }
+  const list = await env.DB.prepare(`SELECT * FROM files WHERE ${inFrom} AND id > ? ORDER BY id LIMIT ?`)
+    .bind(...fromBinds, opts.after, opts.limit ?? MERGE_STEP)
+    .all<FileRow>();
+  let moved = 0;
+  let last = opts.after;
+  const errors: string[] = [];
+  for (const file of list.results) {
+    last = file.id;
+    const folder = to + file.folder_path!.slice(from.length);
+    try {
+      await moveFile(env, file, folder, file.stored_name ?? file.original_name, { batchId: opts.batchId, description: opts.description, userEmail: opts.userEmail, manual: true });
+      moved++;
+    } catch (e) {
+      errors.push(`${file.stored_name ?? file.original_name}：${(e as Error).message}`);
+    }
+  }
+  const rest = await env.DB.prepare(`SELECT COUNT(*) AS n FROM files WHERE ${inFrom} AND id > ?`)
+    .bind(...fromBinds, last)
+    .first<{ n: number }>();
+  return { moved, errors, last, remaining: rest?.n ?? 0 };
+}
+
 /** 復原一批操作（反向依序執行） */
 export async function undoBatch(env: Env, batchId: string, userEmail: string): Promise<{ undone: number; errors: string[] }> {
   const ops = await env.DB.prepare('SELECT * FROM operations WHERE batch_id = ? AND undone = 0 ORDER BY id DESC').bind(batchId).all<{
@@ -104,7 +156,11 @@ export async function undoBatch(env: Env, batchId: string, userEmail: string): P
   const errors: string[] = [];
   for (const op of ops.results) {
     try {
-      if (op.action === 'rename_folder') {
+      if (op.action === 'merge_folder') {
+        // 檔案已經依序搬回去了（操作由新到舊復原），最後把規則改回原本的路徑
+        const rules = JSON.parse(op.prev_state ?? '[]') as { id: number; target_path: string }[];
+        for (const r of rules) await env.DB.prepare('UPDATE rules SET target_path = ? WHERE id = ?').bind(r.target_path, r.id).run();
+      } else if (op.action === 'rename_folder') {
         await renameFolder(env, Number(op.to_name), op.to_folder, op.from_folder, { batchId, description: '復原', userEmail, record: false });
       } else {
         const file = await getFile(env, op.file_id);

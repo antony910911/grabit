@@ -1,7 +1,7 @@
 // 「整理」：全部、資料夾、標籤三種模式，同一批檔案用不同方式整理
 import { useEffect, useMemo, useState, type DragEvent, type ReactNode } from 'react';
 import { api, type FileItem, type Storage, type Tag } from '../api';
-import { Empty, ErrorBox, FileIcon, Icon, Loading, Sheet, TagChip } from '../components';
+import { Empty, ErrorBox, FileIcon, FolderInput, Icon, Loading, Sheet, TagChip } from '../components';
 import { FileSheet, useAfterMove } from '../FileSheet';
 import { Files } from './Files';
 import { ask, canEdit, currentUrl, formatBytes, formatTime, Link, replaceUrl, useLoad, useMe, useToast } from '../lib';
@@ -411,16 +411,39 @@ function FolderMode({ tick, editable, onOpen, refresh }: ModeProps) {
         </div>
         {editable && <p className="finder-tip muted small">在電腦上可以把檔案拖到左邊或清單裡的資料夾；手機上請點檔案 →「移動／改名」。</p>}
       </section>
-      {rename && sid && <RenameFolder storageId={sid} from={rename} onClose={() => setRename(null)} onDone={(to) => (setRename(null), go(to), refresh())} />}
+      {rename && sid && <RenameFolder storageId={sid} from={rename} stats={all} onClose={() => setRename(null)} onDone={(to) => (setRename(null), go(to), refresh())} />}
     </div>
   );
 }
 
-function RenameFolder({ storageId, from, onClose, onDone }: { storageId: number; from: string; onClose: () => void; onDone: (to: string) => void }) {
+/** 去掉前後空白與多餘的斜線，跟伺服器整理路徑的方式大致相同，用來判斷是不是既有資料夾 */
+const tidyPath = (p: string) =>
+  p
+    .split('/')
+    .map((x) => x.trim())
+    .filter(Boolean)
+    .join('/');
+
+function RenameFolder({ storageId, from, stats, onClose, onDone }: { storageId: number; from: string; stats: FolderStat[]; onClose: () => void; onDone: (to: string) => void }) {
   const toast = useToast();
   const afterMove = useAfterMove();
   const [to, setTo] = useState(from);
-  const apply = async () => {
+  const [busy, setBusy] = useState<{ done: number } | null>(null);
+  const target = tidyPath(to);
+  const inside = (p: string, dir: string) => p === dir || p.startsWith(`${dir}/`);
+  // 所有既有資料夾（含只有子資料夾的上層），給輸入框挑選
+  const folders = useMemo(() => {
+    const set = new Set<string>();
+    for (const s of stats) {
+      const parts = s.path.split('/');
+      for (let i = 1; i <= parts.length; i++) set.add(parts.slice(0, i).join('/'));
+    }
+    return [...set].filter((p) => !inside(p, from)).sort((a, b) => a.localeCompare(b, 'zh-Hant', { numeric: true }));
+  }, [stats, from]);
+  const total = stats.filter((s) => inside(s.path, from)).reduce((n, s) => n + s.count, 0);
+  const merge = !!target && target !== from && !target.startsWith(`${from}/`) && stats.some((s) => inside(s.path, target));
+
+  const rename = async () => {
     try {
       const r = await api<{ moved: number; batchId: string }>('/folders/rename', { method: 'POST', json: { storageId, from, to } });
       afterMove(`資料夾已更新（${r.moved} 個檔案），指向這裡的規則也一起改好了`, { batchId: r.batchId }, () => onDone(from));
@@ -429,25 +452,67 @@ function RenameFolder({ storageId, from, onClose, onDone }: { storageId: number;
       toast((e as Error).message, 'error');
     }
   };
+
+  // 合併分段進行，每段搬幾個檔案，同一批可以一起復原
+  const mergeAll = async () => {
+    let batchId: string | undefined;
+    let after = 0;
+    let moved = 0;
+    const errors: string[] = [];
+    setBusy({ done: 0 });
+    try {
+      for (;;) {
+        const r: { batchId: string; moved: number; errors: string[]; after: number; remaining: number } = await api('/folders/merge', {
+          method: 'POST',
+          json: { storageId, from, to: target, batchId, after },
+        });
+        batchId = r.batchId;
+        after = r.after;
+        moved += r.moved;
+        errors.push(...r.errors);
+        setBusy({ done: moved + errors.length });
+        if (!r.remaining) break;
+      }
+    } catch (e) {
+      errors.push((e as Error).message);
+    }
+    setBusy(null);
+    if (errors.length) toast(`有 ${errors.length} 個檔案沒有搬過去，還留在「${from}」：${errors[0]}`, 'error');
+    if (batchId && moved) afterMove(`已把 ${moved} 個檔案併入「${target}」`, { batchId }, () => onDone(from));
+    if (batchId) onDone(errors.length ? from : target);
+  };
+
   return (
     <Sheet
-      title="資料夾改名或搬移"
-      onClose={onClose}
+      title="資料夾改名、搬移或合併"
+      onClose={busy ? () => {} : onClose}
       actions={
         <>
-          <button className="btn" onClick={onClose}>
+          <button className="btn" onClick={onClose} disabled={!!busy}>
             取消
           </button>
-          <button className="btn primary" disabled={!to.trim() || to === from} onClick={apply}>
-            套用
-          </button>
+          {merge ? (
+            <button className="btn primary" disabled={!!busy} onClick={mergeAll}>
+              {busy ? `合併中 ${busy.done}／${total}` : '合併'}
+            </button>
+          ) : (
+            <button className="btn primary" disabled={!target || target === from} onClick={rename}>
+              套用
+            </button>
+          )}
         </>
       }
     >
       <label className="field">
         <span>新的位置</span>
-        <input className="input" value={to} onChange={(e) => setTo(e.target.value)} autoFocus />
-        <small>只改最後一段就是改名；改前面的路徑就是搬到別的資料夾底下（例如「會議紀錄」改成「行政/會議紀錄」）。可以復原。</small>
+        <FolderInput value={to} onChange={setTo} folders={folders} autoFocus />
+        {merge ? (
+          <small>
+            「{target}」已經有檔案。按「合併」會把「{from}」的 {total} 個檔案（含子資料夾）都搬進去，同名的檔案會自動加編號，指向「{from}」的規則也會改到「{target}」。雲端硬碟上會留下空的「{from}」資料夾，可以自己刪掉。可以復原。
+          </small>
+        ) : (
+          <small>只改最後一段就是改名；改前面的路徑就是搬到別的資料夾底下（例如「會議紀錄」改成「行政/會議紀錄」）。選一個已經有的資料夾就是合併。可以復原。</small>
+        )}
       </label>
     </Sheet>
   );
