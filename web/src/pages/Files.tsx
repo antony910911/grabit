@@ -565,7 +565,6 @@ export function Files() {
       <div className="page-head">
         <div>
           <h1>檔案</h1>
-          <p>所有群組、Email 與手動上傳的檔案集中管理</p>
         </div>
         <div className="row">
           {editable && (

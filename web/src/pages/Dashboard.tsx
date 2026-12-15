@@ -15,7 +15,6 @@ export function Dashboard({ onSimulate }: { onSimulate?: () => void }) {
           <h1>
             <Brand />
           </h1>
-          <p>多群組檔案集中管理</p>
         </div>
         <div className="row">
           {onSimulate && (
@@ -64,45 +63,23 @@ export function Dashboard({ onSimulate }: { onSimulate?: () => void }) {
           {data.suggestions > 0 && (
             <div className="notice info">
               <div>
-                系統從你的手動整理學到 {data.suggestions} 條規則建議。<Link to="/rules">看看要不要採用</Link>
+                照你手動搬過的檔案，整理出 {data.suggestions} 條規則建議。<Link to="/rules">去看看</Link>
               </div>
             </div>
           )}
-          <div className="stats">
-            <div className="card stat">
-              <Link to="/files">
-                <div className="label">總檔案數</div>
-                <div className="value">{data.archived.toLocaleString()}</div>
-              </Link>
-              <div className="muted small">{data.duplicates ? `略過 ${data.duplicates} 個重複檔` : '已歸檔'}</div>
-            </div>
-            <div className="card stat">
-              <Link to="/groups">
-                <div className="label">連接群組</div>
-                <div className="value">{data.groups}</div>
-              </Link>
-              <div className="muted small">{data.pending ? `${data.pending} 個處理中` : '運作中'}</div>
-            </div>
-            <div className="card stat">
-              <Link to="/storages">
-                <div className="label">儲存容量</div>
-                <div className="value">{formatBytes(data.bytes)}</div>
-              </Link>
-              <div className="muted small">已歸檔檔案合計</div>
-            </div>
-            <div className="card stat">
-              <Link to="/files?status=unsorted">
-                <div className="label">待分類</div>
-                <div className="value" style={{ color: data.unsorted ? 'var(--warn)' : undefined }}>
-                  {data.unsorted}
-                </div>
-              </Link>
-              <div className="muted small">
-                自動分類 {data.autoRate == null ? '—' : `${Math.round(data.autoRate * 100)}%`}
-                {data.byAi ? ` · AI ${data.byAi}` : ''}
-              </div>
-            </div>
-          </div>
+          <p className="summary">
+            已歸檔 <Link to="/files">{data.archived.toLocaleString()} 個檔案</Link>，共 {formatBytes(data.bytes)}，來自 <Link to="/groups">{data.groups} 個群組</Link>。
+            {data.autoRate != null && `${Math.round(data.autoRate * 100)}% 是自動分好的。`}
+            {data.unsorted > 0 ? (
+              <>
+                還有 <Link to="/files?status=unsorted">{data.unsorted} 個待分類</Link>。
+              </>
+            ) : (
+              '沒有待分類的檔案。'
+            )}
+            {data.pending > 0 && `${data.pending} 個還在處理。`}
+            {data.duplicates > 0 && `重複的 ${data.duplicates} 個沒有再存一次。`}
+          </p>
           <div className="card">
             <div className="card-head">
               <h2>最近收到</h2>

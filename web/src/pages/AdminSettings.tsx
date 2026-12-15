@@ -32,7 +32,6 @@ export function AdminSettings() {
       <div className="page-head">
         <div>
           <h1>設定</h1>
-          <p>只有管理員看得到這一頁</p>
         </div>
       </div>
       <div className="tabs" role="tablist">

@@ -135,7 +135,6 @@ export function SettingsPage() {
       <div className="page-head">
         <div>
           <h1>系統設定</h1>
-          <p>LINE 連線、AI、Email 收件與外部整合</p>
         </div>
       </div>
       {error && <ErrorBox message={error} onRetry={reload} />}

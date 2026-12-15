@@ -24,7 +24,7 @@ export function Users() {
       <div className="page-head">
         <div>
           <h1>成員與權限</h1>
-          <p>成員用自己的 Google 帳號登入；只有這裡列出的 email（與 ADMIN_EMAILS）可以登入</p>
+          <p>只有這裡的 email 和 ADMIN_EMAILS 能登入</p>
         </div>
         <button className="btn sm primary" onClick={() => setEdit({ isNew: true, email: '', role: 'viewer', all_groups: 0, groups: [] })}>
           <Icon name="plus" />

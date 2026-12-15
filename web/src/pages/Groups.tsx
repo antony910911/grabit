@@ -25,12 +25,11 @@ export function Groups() {
       <div className="page-head">
         <div>
           <h1>群組</h1>
-          <p>一個 Bot 加入多個群組；每個群組可以有自己的雲端空間、資料夾、規則與權限</p>
         </div>
       </div>
       {pending.length > 0 && admin && (
         <div className="notice info">
-          有 {pending.length} 個新群組待設定。設定前會先用預設值備份到「待分類」，不會漏掉檔案。
+          有 {pending.length} 個新群組還沒設定。設定好之前，檔案會先存到「待分類」。
         </div>
       )}
       {error && <ErrorBox message={error} onRetry={reload} />}
@@ -39,14 +38,7 @@ export function Groups() {
       ) : !data?.items.length ? (
         <div className="card">
           <Empty title="還沒有群組">
-            在 LINE 把官方帳號邀請進群組，就會自動出現在這裡。
-            <ol className="small" style={{ textAlign: 'left', maxWidth: 360, margin: '12px auto 0' }}>
-              <li>把 GrabIt Bot 邀請加入 LINE 群組</li>
-              <li>系統自動辨識群組並取得名稱</li>
-              <li>這裡出現「待設定」的群組</li>
-              <li>指定雲端空間、資料夾與規則</li>
-              <li>完成設定，之後自動歸檔</li>
-            </ol>
+            在 LINE 把 GrabIt 的官方帳號邀進群組，群組就會出現在這裡，按「開始設定」選好要存到哪裡就行了。
           </Empty>
         </div>
       ) : (
@@ -67,14 +59,14 @@ export function Groups() {
                     <Link to={`/files?group=${encodeURIComponent(g.id)}`}>{g.file_count} 個檔案</Link> · {formatBytes(g.bytes)}
                     {g.last_file_at ? ` · 最近 ${formatTime(g.last_file_at)}` : ''}
                   </div>
-                  <div className="row small" style={{ gap: 10, marginTop: 8 }}>
-                    <span>☁ {g.storage_name ?? '預設空間'}</span>
-                    <span>📁 {g.base_folder || `待分類/${g.alias || g.name}`}</span>
+                  <div className="facts small" style={{ marginTop: 6 }}>
+                    <span>{g.storage_name ?? '預設空間'}</span>
+                    <span>存到 {g.base_folder || `待分類/${g.alias || g.name}`}</span>
                     {!g.backup_images && <span className="muted">不備份照片</span>}
                     {!g.backup_videos && <span className="muted">不備份影片</span>}
-                    {g.notify ? <span>🔔 歸檔通知</span> : null}
-                    {g.ai_enabled ? <span>✨ AI 判讀{g.ai_external ? '（可用外部 AI）' : ''}</span> : <span className="muted">AI 關閉</span>}
-                    {g.members.length > 0 && <span>👥 {g.members.length} 位成員可看</span>}
+                    {g.notify ? <span>會回覆歸檔通知</span> : null}
+                    {g.ai_enabled ? <span>AI 判讀{g.ai_external ? '（可用外部 AI）' : ''}</span> : <span className="muted">AI 關閉</span>}
+                    {g.members.length > 0 && <span>{g.members.length} 位成員可看</span>}
                   </div>
                 </div>
                 {admin && (

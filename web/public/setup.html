@@ -172,10 +172,10 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 40px 0; }
   <h1>架一份只屬於你的 GrabIt</h1>
   <p class="lead">GrabIt 是一個 LINE Bot：把它拉進群組，大家傳的檔案、照片就會<b>自動存進你的 Google 雲端硬碟</b>，依檔名分到不同資料夾，還有一個手機、電腦都能用的管理網站。照著這份教學做，你會有一份<b>完全用你自己帳號</b>的 GrabIt。<b>不用會寫程式，也不用開終端機。</b></p>
   <ul class="facts">
-    <li>⏱ 大約 1 小時</li>
-    <li>💰 全部免費（含 AI 分類）</li>
-    <li>💻 請用電腦設定</li>
-    <li>🔒 檔案只在你的雲端硬碟</li>
+    <li>大約 1 小時</li>
+    <li>全部免費（含 AI 分類）</li>
+    <li>請用電腦設定</li>
+    <li>檔案只在你的雲端硬碟</li>
   </ul>
 </header>
 
@@ -231,10 +231,10 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 40px 0; }
 <h2 id="idea">先搞懂：要用到哪些帳號？</h2>
 <p>把 GrabIt 想成「<b>開一間自己的收發室</b>」：</p>
 <div class="glossary">
-  <div class="card"><b>📦 GitHub＝藍圖</b><span>放 GrabIt 程式碼的地方。你會把原作者的藍圖<b>複製一份</b>到自己名下。</span></div>
-  <div class="card"><b>🏢 Cloudflare＝房子</b><span>GrabIt 住的地方：網站、資料庫（檔案清單、規則、成員）都在這裡，免費方案就夠用。</span></div>
-  <div class="card"><b>🔑 Google Cloud＝門禁卡</b><span>讓大家用 Google 帳號登入，也讓 GrabIt 可以把檔案存進你的雲端硬碟。</span></div>
-  <div class="card"><b>📮 LINE 官方帳號＝收發員</b><span>被拉進群組的 Bot。有人傳檔案，它就通知 GrabIt 去拿。</span></div>
+  <div class="card"><b>GitHub＝藍圖</b><span>放 GrabIt 程式碼的地方。你會把原作者的藍圖<b>複製一份</b>到自己名下。</span></div>
+  <div class="card"><b>Cloudflare＝房子</b><span>GrabIt 住的地方：網站、資料庫（檔案清單、規則、成員）都在這裡，免費方案就夠用。</span></div>
+  <div class="card"><b>Google Cloud＝門禁卡</b><span>讓大家用 Google 帳號登入，也讓 GrabIt 可以把檔案存進你的雲端硬碟。</span></div>
+  <div class="card"><b>LINE 官方帳號＝收發員</b><span>被拉進群組的 Bot。有人傳檔案，它就通知 GrabIt 去拿。</span></div>
 </div>
 <div class="card">
   <b>這份 GrabIt 用的全部是你自己的帳號</b>
@@ -269,7 +269,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 40px 0; }
 <div class="step"><div class="num">1</div><div class="body"><p>打開 <a href="https://github.com/signup" target="_blank" rel="noopener">github.com/signup</a>。</p></div></div>
 <div class="step"><div class="num">2</div><div class="body"><p>依序填 <b>Email</b>、<b>密碼</b>、<b>使用者名稱</b>（只能用英文、數字和減號），按 <span class="btn">Continue</span> 或 <span class="btn">Create account</span>。</p></div></div>
 <div class="step"><div class="num">3</div><div class="body"><p>做完小驗證（選圖片之類），去信箱收<b>驗證碼</b>填回網頁。問卷可以按 <span class="btn">Skip personalization</span> 跳過，方案選<b>免費（Free）</b>。</p></div></div>
-<div class="note see"><b>✅ 完成的樣子</b>畫面右上角有你的頭像圓圈。</div>
+<div class="note see"><b>完成的樣子</b>畫面右上角有你的頭像圓圈。</div>
 
 <!-- ============ 2 ============ -->
 <h2 id="s2"><span class="part-head">2. 申請 Cloudflare 帳號 <span class="tag">約 3 分鐘</span></span></h2>
@@ -277,7 +277,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 40px 0; }
 <div class="step"><div class="num">2</div><div class="body"><p>去信箱點 Cloudflare 寄來的驗證連結。</p>
   <div class="note tip"><b>問你要做什麼、要不要加網域？</b>都可以跳過。GrabIt 不需要自己的網域，會用 Cloudflare 免費送的 <code>workers.dev</code> 網址。<b>不用綁信用卡</b>，免費方案就夠了。</div>
 </div></div>
-<div class="note see"><b>✅ 完成的樣子</b>登入後看到 Cloudflare 的後台首頁，左邊有一排選單。</div>
+<div class="note see"><b>完成的樣子</b>登入後看到 Cloudflare 的後台首頁，左邊有一排選單。</div>
 
 <!-- ============ 3 ============ -->
 <h2 id="s3"><span class="part-head">3. 一鍵複製並部署 GrabIt <span class="tag">約 10 分鐘</span></span></h2>
@@ -314,7 +314,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 40px 0; }
 <div class="step"><div class="num">5</div><div class="body"><p>把這個網址<b>填到這份教學最上面的框框</b>，然後在瀏覽器打開它。</p></div></div>
 <div class="pair">
   <figure><img src="setup/login-fresh.webp" alt="剛部署好的 GrabIt 登入頁：下方有「第一次設定」清單，三個項目都還沒打勾，列出要複製的網址" width="1100" height="980" loading="lazy">
-    <figcaption><b>✅ 完成的樣子</b>打開網址會看到 GrabIt 的登入頁，下面有一張「第一次設定」清單，三項都還沒打勾。接下來的步驟就是一項一項把它們打勾。</figcaption></figure>
+    <figcaption><b>完成的樣子</b>打開網址會看到 GrabIt 的登入頁，下面有一張「第一次設定」清單，三項都還沒打勾。接下來的步驟就是一項一項把它們打勾。</figcaption></figure>
   <div class="note tip" style="margin: 0;"><b>現在還不能登入，這是正常的</b>GrabIt 還不知道要用哪個 Google 帳號登入、要聽哪個 LINE Bot。第 4～6 步會把這些「鑰匙」交給它。</div>
 </div>
 
@@ -331,7 +331,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 40px 0; }
 <h3 id="s4-2">4-2 打開 Google Drive API</h3>
 <div class="step"><div class="num">1</div><div class="body"><p>打開 <a href="https://console.cloud.google.com/apis/library/drive.googleapis.com" target="_blank" rel="noopener">Google Drive API 的頁面</a>（或在最上面的搜尋框輸入 <code>Google Drive API</code>）。</p></div></div>
 <div class="step"><div class="num">2</div><div class="body"><p>按藍色的 <span class="btn">啟用</span>（Enable）。</p></div></div>
-<div class="note see"><b>✅ 完成的樣子</b>按鈕變成 <b>管理</b>（Manage），或畫面顯示「API 已啟用」。</div>
+<div class="note see"><b>完成的樣子</b>按鈕變成 <b>管理</b>（Manage），或畫面顯示「API 已啟用」。</div>
 
 <h3 id="s4-3">4-3 設定登入畫面（OAuth 同意畫面）</h3>
 <div class="step"><div class="num">1</div><div class="body"><p>打開 <a href="https://console.cloud.google.com/auth/overview" target="_blank" rel="noopener">Google Auth Platform</a>（Google 驗證平台），按 <span class="btn">開始</span>（Get started）。</p></div></div>
@@ -346,12 +346,12 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 40px 0; }
 </div></div>
 
 <h3 id="s4-4">4-4 發布應用程式（很重要）</h3>
-<div class="note stop"><b>⚠️ 一定要做</b>沒有發布的話，應用程式停在「測試中」：只有你手動加入的帳號能登入，而且<b>雲端硬碟的授權 7 天後就會失效</b>，檔案會開始存不進去。</div>
+<div class="note stop"><b>一定要做</b>沒有發布的話，應用程式停在「測試中」：只有你手動加入的帳號能登入，而且<b>雲端硬碟的授權 7 天後就會失效</b>，檔案會開始存不進去。</div>
 <div class="step"><div class="num">1</div><div class="body"><p>左邊選單點 <span class="btn">目標對象</span>（Audience）。</p></div></div>
 <div class="step"><div class="num">2</div><div class="body"><p>「發布狀態」（Publishing status）底下按 <span class="btn">發布應用程式</span>（Publish app），跳出確認視窗再按 <span class="btn">確認</span>（Confirm）。</p>
   <div class="note tip"><b>會不會要審查？</b>不會。GrabIt 只要求「登入（姓名、email）」和「只能存取 GrabIt 自己建立的檔案」這兩種一般權限，發布不需要送 Google 審查。</div>
 </div></div>
-<div class="note see"><b>✅ 完成的樣子</b>發布狀態顯示 <b>實際運作中</b>（In production）。</div>
+<div class="note see"><b>完成的樣子</b>發布狀態顯示 <b>實際運作中</b>（In production）。</div>
 
 <h3 id="s4-5">4-5 建立用戶端，拿到兩把鑰匙</h3>
 <div class="step"><div class="num">1</div><div class="body"><p>左邊選單點 <span class="btn">用戶端</span>（Clients），按 <span class="btn">建立用戶端</span>（Create client）。</p></div></div>
@@ -385,7 +385,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 40px 0; }
 <div class="step"><div class="num">4</div><div class="body"><p>按 <span class="btn">建立</span>（Create）。畫面會顯示 <b>用戶端 ID</b>（Client ID，<code>.apps.googleusercontent.com</code> 結尾）和<b>用戶端密鑰</b>（Client secret，<code>GOCSPX-</code> 開頭）。<b>兩個都複製到記事本</b>，或按 <span class="btn">下載 JSON</span> 存起來。</p>
   <div class="note warn"><b>密鑰可能只顯示這一次</b>關掉視窗後，Google 可能不會再讓你看到同一把密鑰。如果忘了複製，到 <span class="btn">用戶端</span> → 點 GrabIt → <span class="btn">新增密鑰</span>（Add secret）再產生一把新的就好。</div>
 </div></div>
-<div class="note see"><b>✅ 完成的樣子</b>記事本裡有兩行：用戶端 ID、用戶端密鑰。</div>
+<div class="note see"><b>完成的樣子</b>記事本裡有兩行：用戶端 ID、用戶端密鑰。</div>
 
 <!-- ============ 5 ============ -->
 <h2 id="s5"><span class="part-head">5. 建立 LINE Bot <span class="tag">約 10 分鐘</span></span></h2>
@@ -405,7 +405,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 40px 0; }
 <div class="step"><div class="num">1</div><div class="body"><p>回到 <a href="https://developers.line.biz/console/" target="_blank" rel="noopener">LINE Developers</a> → 點 Provider <b>GrabIt</b> → 點你的官方帳號（channel）。</p></div></div>
 <div class="step"><div class="num">2</div><div class="body"><p>在 <span class="btn">Basic settings</span> 分頁往下找到 <b>Channel secret</b>，複製到記事本。</p></div></div>
 <div class="step"><div class="num">3</div><div class="body"><p>切到 <span class="btn">Messaging API</span> 分頁，拉到最下面的 <b>Channel access token (long-lived)</b>，按 <span class="btn">Issue</span>（發行），把出現的一長串複製到記事本。</p></div></div>
-<div class="note see"><b>✅ 完成的樣子</b>記事本裡現在有四行：Google 的用戶端 ID、用戶端密鑰，LINE 的 Channel secret、Channel access token。</div>
+<div class="note see"><b>完成的樣子</b>記事本裡現在有四行：Google 的用戶端 ID、用戶端密鑰，LINE 的 Channel secret、Channel access token。</div>
 
 <!-- ============ 6 ============ -->
 <h2 id="s6"><span class="part-head">6. 把鑰匙交給你的 GrabIt <span class="tag">約 5 分鐘</span></span></h2>
@@ -451,7 +451,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 40px 0; }
 <div class="pair">
   <figure><img class="wide-only" src="setup/login-partial.webp" alt="登入頁的第一次設定清單：管理員和 LINE Bot 已打勾，Google 登入還沒打勾" width="1100" height="980" loading="lazy"><img class="phone-only" src="setup/login-partial-phone.webp" alt="手機上的第一次設定清單：管理員和 LINE Bot 已打勾" width="540" height="1523" loading="lazy">
     <figcaption><b>設定到一半的樣子</b>存好的項目會打勾（這張圖是 Google 還沒設定好）。</figcaption></figure>
-  <div class="note see" style="margin: 0;"><b>✅ 完成的樣子</b>Google 登入和管理員都設定好之後，「第一次設定」這張清單會<b>自動消失</b>，只剩「使用 Google 帳號登入」按鈕。<br><br>還在的話，看清單上哪一項沒打勾，回去檢查那個名稱有沒有打錯。</div>
+  <div class="note see" style="margin: 0;"><b>完成的樣子</b>Google 登入和管理員都設定好之後，「第一次設定」這張清單會<b>自動消失</b>，只剩「使用 Google 帳號登入」按鈕。<br><br>還在的話，看清單上哪一項沒打勾，回去檢查那個名稱有沒有打錯。</div>
 </div>
 <div class="note warn"><b>現在可以把記事本裡的四把鑰匙刪掉了</b>它們已經安全地存在 Cloudflare。之後需要時再去 Google、LINE 的後台重新產生就好。</div>
 
@@ -478,7 +478,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 40px 0; }
     <div class="mock-cap">示意圖：<span class="pinref">1</span> 貼上網址 → <span class="pinref">2</span> Verify 出現 Success → <span class="pinref">3</span> 打開 Use webhook。</div>
   </div>
 </div></div>
-<div class="note see"><b>✅ 完成的樣子</b>按 Verify 後出現 <b>Success</b>，Use webhook 是開啟（綠色）的。</div>
+<div class="note see"><b>完成的樣子</b>按 Verify 後出現 <b>Success</b>，Use webhook 是開啟（綠色）的。</div>
 
 <!-- ============ 8 ============ -->
 <h2 id="s8"><span class="part-head">8. 第一次登入、連接雲端硬碟 <span class="tag">約 5 分鐘</span></span></h2>
@@ -492,7 +492,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 40px 0; }
     <figcaption><b>分享方式怎麼選？</b>大部分人選「GrabIt 成員」：你之後在 GrabIt 加的成員，會自動被分享到這個資料夾，不用一個一個檔案給權限。</figcaption></figure>
 </div></div>
 <div class="step"><div class="num">4</div><div class="body"><p>Google 會問你是否允許 GrabIt 存取雲端硬碟，按 <span class="btn">繼續</span>／<span class="btn">允許</span>。GrabIt 只能看到和管理<b>它自己建立的檔案</b>，碰不到你雲端硬碟裡其他的東西。</p></div></div>
-<div class="note see"><b>✅ 完成的樣子</b>回到 GrabIt 的「雲端空間」，Google Drive 顯示 <b>已連接</b>；你的雲端硬碟「我的雲端硬碟」裡多了一個 <b>GrabIt</b> 資料夾，之後收到的檔案都只會放在這個資料夾裡。</div>
+<div class="note see"><b>完成的樣子</b>回到 GrabIt 的「雲端空間」，Google Drive 顯示 <b>已連接</b>；你的雲端硬碟「我的雲端硬碟」裡多了一個 <b>GrabIt</b> 資料夾，之後收到的檔案都只會放在這個資料夾裡。</div>
 
 <!-- ============ 9 ============ -->
 <h2 id="s9"><span class="part-head">9. 把 Bot 拉進群組試試看 <span class="tag">約 5 分鐘</span></span></h2>
@@ -504,7 +504,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 40px 0; }
   <figure><img src="setup/group-setup.webp" alt="GrabIt 群組設定：自訂名稱、自動下載、雲端儲存空間、預設專案、指定資料夾、接收的檔案類型" width="1280" height="800" loading="lazy">
     <figcaption><b>群組設定</b>還沒設定之前，檔案也會先存進「待分類／群組名稱」資料夾，不會漏掉。</figcaption></figure>
 </div></div>
-<div class="note see"><b>✅ 完成的樣子</b>幾秒內，GrabIt 的 <span class="btn">檔案</span> 頁出現剛剛傳的檔案，狀態是「已歸檔」；點開可以看到它存在雲端硬碟的哪個資料夾。</div>
+<div class="note see"><b>完成的樣子</b>幾秒內，GrabIt 的 <span class="btn">檔案</span> 頁出現剛剛傳的檔案，狀態是「已歸檔」；點開可以看到它存在雲端硬碟的哪個資料夾。</div>
 <div class="note tip"><b>Bot 只收得到它加入之後的檔案</b>群組裡以前傳過的舊檔案，Bot 看不到（LINE 的限制）。舊檔案可以在 GrabIt 的 <span class="btn">檔案</span> 頁按 <span class="btn">上傳</span> 補進來，一樣會照規則分類。</div>
 
 <!-- ============ 10 ============ -->
@@ -571,7 +571,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 40px 0; }
 <p>原作者加了新功能，你的 GrabIt <b>不會自動跟著變</b>（因為是你自己的一份）。想更新的時候：</p>
 <div class="step"><div class="num">1</div><div class="body"><p>登入 GitHub，打開你自己的 <b>grabit</b> 倉庫，點上面的 <span class="btn">Actions</span> 分頁。</p></div></div>
 <div class="step"><div class="num">2</div><div class="body"><p>左邊點 <b>更新 GrabIt 到最新版</b>，右邊按 <span class="btn">Run workflow</span>，再按跳出來的綠色 <span class="btn">Run workflow</span>。</p></div></div>
-<div class="step"><div class="num">3</div><div class="body"><p>等它出現<b>綠色勾勾 ✅</b>（約 1 分鐘）。接著 Cloudflare 會自動重新部署（約 3 分鐘，可以在 Cloudflare 的 grabit → <span class="btn">Deployments</span> 看進度），然後重新整理 GrabIt 就是新版了。</p></div></div>
+<div class="step"><div class="num">3</div><div class="body"><p>等它出現<b>綠色勾勾</b>（約 1 分鐘）。接著 Cloudflare 會自動重新部署（約 3 分鐘，可以在 Cloudflare 的 grabit → <span class="btn">Deployments</span> 看進度），然後重新整理 GrabIt 就是新版了。</p></div></div>
 <div class="note tip"><b>你的資料不會受影響</b>更新只會換掉程式碼。檔案在你的雲端硬碟、清單和設定在你的 Cloudflare 資料庫，鑰匙在 Cloudflare 的設定裡，都不會被動到；新版需要的資料表變更會在部署時自動完成。</div>
 <div class="note warn"><b>自己改過程式的話</b>更新會用原作者的新版<b>蓋掉</b>你改過的程式碼（你的資料庫 ID、Worker 名稱會保留）。改過的話，請 Claude 幫你更新（第 14 步）。</div>
 
@@ -666,7 +666,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 40px 0; }
 
 <hr>
 <div class="card">
-  <b>最後檢查一下 ✔</b>
+  <b>最後檢查一下</b>
   <ul class="check">
     <li>GitHub 上有你自己的 <b>grabit</b> 倉庫</li>
     <li>Cloudflare 的 grabit 有五個設定：<code>ADMIN_EMAILS</code>、<code>GOOGLE_CLIENT_ID</code>、<code>GOOGLE_CLIENT_SECRET</code>、<code>LINE_CHANNEL_SECRET</code>、<code>LINE_CHANNEL_ACCESS_TOKEN</code></li>

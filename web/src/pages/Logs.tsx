@@ -47,7 +47,6 @@ export function Logs() {
       <div className="page-head">
         <div>
           <h1>歸檔紀錄</h1>
-          <p>歸檔歷史、失敗原因，以及可以復原的搬移操作</p>
         </div>
         <button className="btn sm" onClick={() => (tab === 'logs' ? logs.reload() : ops.reload())}>
           重新整理
